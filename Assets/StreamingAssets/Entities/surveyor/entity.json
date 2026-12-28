@@ -1,0 +1,22 @@
+{
+  "id": "surveyor",
+  "name": "THE SURVEYOR",
+  "nickname": "Blind EVA Engineer",
+  "objectClass": "Survivor",
+  "description": "Blind, heavily armored NASA-style EVA astronaut from Petrichor V carrying a rotary minigun and spinning LiDAR dome.",
+  "behaviour": "hunter",
+  "role": "npc",
+  "harmless": true,
+  "model": "surveyor_model.bin.gz",
+  "height": 1.85,
+  "walkSpeed": 2.4,
+  "runSpeed": 5.5,
+  "levels": ["any"],
+  "spawnWeight": 0.0,
+  "credit": {
+    "article": "The Surveyor (Risk of Rain 2 Mod)",
+    "author": "Ahren / Broken Characters",
+    "assets": "Original Blender EVA suit & minigun model (surveyor_model.bin.gz)",
+    "license": "Original Asset"
+  }
+}

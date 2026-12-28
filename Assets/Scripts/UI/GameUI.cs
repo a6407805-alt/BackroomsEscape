@@ -24,7 +24,10 @@ namespace Backrooms
         private Text _coopStatusText, _hudSquadText, _hudMicStatus, _hudTabDossierText, _dossierBodyText, _pauseRoomText, _menuRosterSub;
         private RectTransform _hudSquadPanel, _hudTabDossierPanel;
         private InputField _callsignInput, _joinCodeInput;
-        private float _titleTimer, _toastTimer;
+        private float _titleTimer, _toastTimer, _subTimer, _pointTimer;
+        private Text _objective, _subtitle, _arrow, _arrowLabel, _pauseRoster;
+        private Text _hudSurveyorStatus, _menuCharLabel;
+        private Vector3 _pointAt;
         private RectTransform _creditsScroll;
         private RectTransform _settingsReturn, _dossierReturn;
         private int _dossierPage;
@@ -51,6 +54,7 @@ namespace Backrooms
                 es.transform.SetParent(transform, false);
             }
             Transform root = cgo.transform;
+            _root = root;
 
             BuildHud(root);
             BuildMenu(root);
@@ -82,19 +86,32 @@ namespace Backrooms
             left.raycastTarget = false;
             UIKit.Label(_menu, "BACKROOMS", 100, UIKit.Ink, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(400, -145), new Vector2(720, 125), FontStyle.Bold);
             UIKit.Label(_menu, "E S C A P E   ·   C O - O P", 32, UIKit.Accent, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(405, -255), new Vector2(720, 48), FontStyle.Bold);
-            _menuRosterSub = UIKit.Label(_menu, "350+ Rotating SCP Anomalies · Live Mic Hearing & Voice Mimicry", 20, UIKit.Dim, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(405, -305), new Vector2(720, 40));
+            _menuRosterSub = UIKit.Label(_menu, "Aaron's drum set is in pieces and he is very angry · 350+ rotating SCPs · live mic & voice mimicry", 20, UIKit.Dim, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(405, -305), new Vector2(720, 40));
 
-            float x = -960 + 120 + 280, y = 115, step = 68;
-            BtnSmall(_menu, "SOLO PLAY", new Vector2(x, y), () => _game.StartSoloRun());
-            BtnSmall(_menu, "HOST CO-OP", new Vector2(x, y - step), () => _game.StartCoopHost());
-            BtnSmall(_menu, "JOIN CO-OP", new Vector2(x, y - step * 2), OpenCoopScreen);
-            BtnSmall(_menu, "SCP ARCHIVE (350+)", new Vector2(x, y - step * 3), () => OpenDossier(_menu));
-            BtnSmall(_menu, "SETTINGS", new Vector2(x, y - step * 4), () => OpenSettings(_menu));
-            BtnSmall(_menu, "CREDITS", new Vector2(x, y - step * 5), OpenCredits);
-            BtnSmall(_menu, "QUIT", new Vector2(x, y - step * 6), _game.Quit);
+            float x = -960 + 120 + 280, y = 145, step = 62;
+            var charBtn = BtnSmall(_menu, CharBtnText(), new Vector2(x, y), null);
+            _menuCharLabel = charBtn.GetComponentInChildren<Text>();
+            charBtn.onClick.AddListener(ToggleCharacter);
+            BtnSmall(_menu, "SOLO PLAY", new Vector2(x, y - step), () => _game.StartSoloRun());
+            BtnSmall(_menu, "HOST CO-OP", new Vector2(x, y - step * 2), () => _game.StartCoopHost());
+            BtnSmall(_menu, "JOIN CO-OP", new Vector2(x, y - step * 3), OpenCoopScreen);
+            BtnSmall(_menu, "SCP ARCHIVE (350+)", new Vector2(x, y - step * 4), () => OpenDossier(_menu));
+            BtnSmall(_menu, "SETTINGS", new Vector2(x, y - step * 5), () => OpenSettings(_menu));
+            BtnSmall(_menu, "CREDITS", new Vector2(x, y - step * 6), OpenCredits);
+            BtnSmall(_menu, "QUIT", new Vector2(x, y - step * 7), _game.Quit);
 
             UIKit.Label(_menu, "v" + Application.version + "   ·   SCP content CC BY-SA 3.0 (see Credits)", 16, UIKit.Dim, TextAnchor.LowerLeft, new Vector2(0, 0), new Vector2(0, 0), new Vector2(410, 34), new Vector2(740, 28));
-            UIKit.Label(_menu, "WASD move · SHIFT sprint · CTRL crouch · F light · V mute mic · TAB dossier · E interact/revive", 15, UIKit.Dim, TextAnchor.LowerLeft, new Vector2(0, 0), new Vector2(0, 0), new Vector2(410, 62), new Vector2(760, 28));
+            UIKit.Label(_menu, "WASD move · SHIFT sprint · F light · M1/M2 Surveyor gun & LiDAR · Q listen · V mic · TAB dossier", 15, UIKit.Dim, TextAnchor.LowerLeft, new Vector2(0, 0), new Vector2(0, 0), new Vector2(410, 62), new Vector2(760, 28));
+        }
+
+        private static string CharBtnText() =>
+            SurveyorAbility.IsSurveyorSelected ? "CHARACTER: THE SURVEYOR (RoR2)" : "CHARACTER: HAZMAT EXPLORER";
+
+        private void ToggleCharacter()
+        {
+            SurveyorAbility.IsSurveyorSelected = !SurveyorAbility.IsSurveyorSelected;
+            if (_menuCharLabel != null) _menuCharLabel.text = CharBtnText();
+            _game?.Player?.Surveyor?.RefreshActive();
         }
 
         // ------------------------------------------------------------------ Co-Op Join / LAN Screen
@@ -186,20 +203,66 @@ namespace Backrooms
         private static Button BtnSmall(Transform parent, string label, Vector2 pos, UnityEngine.Events.UnityAction a) =>
             UIKit.Btn(parent, label, pos, new Vector2(460, 56), a, 27);
 
+        private Transform _root;
+
         private void BuildSettings(Transform root)
         {
             _settings = MakeScreen(root, "Settings", true);
-            UIKit.Label(_settings, "SETTINGS", 60, UIKit.Ink, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 300), new Vector2(800, 80), FontStyle.Bold);
+            UIKit.Label(_settings, "SETTINGS", 60, UIKit.Ink, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 430), new Vector2(800, 80), FontStyle.Bold);
             var P = GameConfig.Current.player;
-            UIKit.Slide(_settings, "Mouse sensitivity", new Vector2(0, 160), 0.02f, 0.5f, PlayerPrefs.GetFloat("sens", P.mouseSensitivity),
+            float L = -470f, R = 470f, y0 = 320f, dy = 62f;
+
+            // ---- left: controls & sound
+            UIKit.Label(_settings, "CONTROLS & SOUND", 22, UIKit.Accent, TextAnchor.MiddleLeft, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(L, y0 + 50), new Vector2(700, 30), FontStyle.Bold);
+            UIKit.Slide(_settings, "Mouse sensitivity", new Vector2(L, y0), 0.02f, 0.5f, PlayerPrefs.GetFloat("sens", P.mouseSensitivity),
                 v => PlayerPrefs.SetFloat("sens", v), v => v.ToString("0.00"));
-            UIKit.Slide(_settings, "Field of view", new Vector2(0, 80), 60f, 100f, PlayerPrefs.GetFloat("fov", P.fov),
+            UIKit.Slide(_settings, "Field of view", new Vector2(L, y0 - dy), 60f, 100f, PlayerPrefs.GetFloat("fov", P.fov),
                 v => { PlayerPrefs.SetFloat("fov", v); if (_game.Player != null) _game.Player.Cam.fieldOfView = v; }, v => v.ToString("0"));
-            UIKit.Slide(_settings, "Volume", new Vector2(0, 0), 0f, 1f, PlayerPrefs.GetFloat("vol", 0.8f),
+            UIKit.Slide(_settings, "Volume", new Vector2(L, y0 - dy * 2), 0f, 1f, PlayerPrefs.GetFloat("vol", 0.8f),
                 v => { PlayerPrefs.SetFloat("vol", v); AudioListener.volume = v; }, v => Mathf.RoundToInt(v * 100) + "%");
-            UIKit.Slide(_settings, "Brightness", new Vector2(0, -80), 0.6f, 1.6f, PlayerPrefs.GetFloat("bright", 1f),
+            UIKit.Slide(_settings, "Brightness", new Vector2(L, y0 - dy * 3), 0.6f, 1.6f, PlayerPrefs.GetFloat("bright", 1f),
                 v => { PlayerPrefs.SetFloat("bright", v); _game.ApplyBrightness(); }, v => Mathf.RoundToInt(v * 100) + "%");
-            Btn(_settings, "BACK", new Vector2(0, -260), () => { PlayerPrefs.Save(); ShowOnly(_settingsReturn); });
+            UIKit.Cycle(_settings, "Head bob", new Vector2(L, y0 - dy * 4), GraphicsOptions.OnOff, GraphicsOptions.HeadBob, i => GraphicsOptions.HeadBob = i);
+            UIKit.Label(_settings, "F11 or Alt+Enter switches between a window and fullscreen at any time.", 18, UIKit.Dim, TextAnchor.MiddleLeft, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(L, y0 - dy * 5), new Vector2(700, 30));
+
+            // ---- right: display & graphics
+            UIKit.Label(_settings, "DISPLAY & GRAPHICS", 22, UIKit.Accent, TextAnchor.MiddleLeft, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(R, y0 + 50), new Vector2(700, 30), FontStyle.Bold);
+            var resList = GraphicsOptions.Resolutions();
+            string cur = GraphicsOptions.CurrentRes();
+            if (!resList.Contains(cur)) resList.Add(cur);
+            var res = resList.ToArray();
+            UIKit.Cycle(_settings, "Display mode", new Vector2(R, y0), GraphicsOptions.Modes, GraphicsOptions.Mode,
+                i => { GraphicsOptions.Mode = i; GraphicsOptions.ApplyDisplay(); });
+            UIKit.Cycle(_settings, "Resolution", new Vector2(R, y0 - dy), res, System.Array.IndexOf(res, cur),
+                i => { GraphicsOptions.Res = res[i]; GraphicsOptions.ApplyDisplay(); });
+            UIKit.Cycle(_settings, "Quality preset", new Vector2(R, y0 - dy * 2), GraphicsOptions.Presets, GraphicsOptions.Preset,
+                i => { GraphicsOptions.ApplyPreset(i); GraphicsOptions.ApplyQuality(); RebuildSettings(); });
+            UIKit.Slide(_settings, "Render scale", new Vector2(R, y0 - dy * 3), 0.5f, 1f, GraphicsOptions.Scale,
+                v => { GraphicsOptions.Scale = v; GraphicsOptions.ApplyQuality(); }, v => Mathf.RoundToInt(v * 100) + "%");
+            UIKit.Cycle(_settings, "Anti-aliasing", new Vector2(R, y0 - dy * 4), GraphicsOptions.AAs, GraphicsOptions.AA,
+                i => { GraphicsOptions.AA = i; GraphicsOptions.ApplyQuality(); });
+            UIKit.Cycle(_settings, "Shadows", new Vector2(R, y0 - dy * 5), GraphicsOptions.ShadowOpts, GraphicsOptions.Shadows,
+                i => { GraphicsOptions.Shadows = i; GraphicsOptions.ApplyQuality(); });
+            UIKit.Cycle(_settings, "Draw distance", new Vector2(R, y0 - dy * 6), GraphicsOptions.Distances, GraphicsOptions.Distance,
+                i => { GraphicsOptions.Distance = i; GraphicsOptions.ApplyQuality(); });
+            UIKit.Cycle(_settings, "Screen effects", new Vector2(R, y0 - dy * 7), GraphicsOptions.OnOff, GraphicsOptions.Effects,
+                i => { GraphicsOptions.Effects = i; GraphicsOptions.ApplyQuality(); });
+            UIKit.Cycle(_settings, "V-Sync", new Vector2(R, y0 - dy * 8), GraphicsOptions.OnOff, GraphicsOptions.VSync,
+                i => { GraphicsOptions.VSync = i; GraphicsOptions.ApplyQuality(); });
+            UIKit.Cycle(_settings, "Frame limit", new Vector2(R, y0 - dy * 9), GraphicsOptions.FpsOpts, GraphicsOptions.Fps,
+                i => { GraphicsOptions.Fps = i; GraphicsOptions.ApplyQuality(); });
+
+            Btn(_settings, "BACK", new Vector2(0, -420), () => { PlayerPrefs.Save(); ShowOnly(_settingsReturn); });
+        }
+
+        /// <summary>Redraw the settings screen (after a preset changed the values under it).</summary>
+        private void RebuildSettings()
+        {
+            int index = _settings.GetSiblingIndex();
+            Destroy(_settings.gameObject);
+            BuildSettings(_root);
+            _settings.SetSiblingIndex(index);
+            ShowOnly(_settings);
         }
 
         private void BuildCredits(Transform root)
@@ -233,6 +296,7 @@ namespace Backrooms
             Btn(_pause, "SETTINGS", new Vector2(0, -95), () => OpenSettings(_pause));
             Btn(_pause, "MAIN MENU", new Vector2(0, -170), _game.ToMenu);
             Btn(_pause, "QUIT", new Vector2(0, -245), _game.Quit);
+            _pauseRoster = UIKit.Label(_pause, "", 20, UIKit.Dim, TextAnchor.MiddleCenter, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 120), new Vector2(1500, 60));
         }
 
         private void BuildDeath(Transform root)
@@ -247,7 +311,7 @@ namespace Backrooms
         private void BuildWin(Transform root)
         {
             _win = MakeScreen(root, "Win", true);
-            UIKit.Label(_win, "YOU ESCAPED", 96, UIKit.Ink, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 230), new Vector2(1200, 120), FontStyle.Bold);
+            UIKit.Label(_win, "AARON IS HAPPY", 96, UIKit.Ink, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 230), new Vector2(1200, 120), FontStyle.Bold);
             _winText = UIKit.Label(_win, "", 28, UIKit.Ink, TextAnchor.UpperCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 110), new Vector2(1200, 160));
             Btn(_win, "PLAY AGAIN", new Vector2(0, -80), () => _game.StartRun());
             Btn(_win, "MAIN MENU", new Vector2(0, -160), _game.ToMenu);
@@ -272,6 +336,7 @@ namespace Backrooms
             _sanity = UIKit.Meter(_hud, "SANITY", new Vector2(40, 128), new Color(0.55f, 0.7f, 0.9f), out _sanityGroup);
             _mic = UIKit.Meter(_hud, "MIC [V]", new Vector2(40, 172), new Color(0.45f, 0.85f, 0.52f), out _micGroup);
             _hudMicStatus = UIKit.Label(_hud, "", 15, UIKit.Danger, TextAnchor.LowerLeft, Vector2.zero, Vector2.zero, new Vector2(190, 206), new Vector2(360, 24), FontStyle.Bold);
+            _hudSurveyorStatus = UIKit.Label(_hud, "", 16, new Color(0.35f, 0.82f, 1f), TextAnchor.LowerLeft, Vector2.zero, Vector2.zero, new Vector2(40, 224), new Vector2(420, 28), FontStyle.Bold);
 
             // Top-Right Co-Op Squad & Join Code Panel
             _hudSquadPanel = UIKit.RT(_hud, "CoopSquad", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-24, -24), new Vector2(420, 190), new Vector2(1f, 1f));
@@ -297,6 +362,12 @@ namespace Backrooms
             _levelTitle = UIKit.Label(title, "", 72, UIKit.Ink, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 30), new Vector2(1200, 90), FontStyle.Bold);
             _levelSub = UIKit.Label(title, "", 30, UIKit.Accent, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -40), new Vector2(1200, 50));
             _toast = UIKit.Label(_hud, "", 22, UIKit.Accent, TextAnchor.MiddleCenter, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 120), new Vector2(1400, 42), FontStyle.Bold);
+            _objective = UIKit.Label(_hud, "", 20, UIKit.Ink, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(230, -130), new Vector2(420, 220));
+            _objective.supportRichText = true;
+            _subtitle = UIKit.Label(_hud, "", 30, UIKit.Ink, TextAnchor.MiddleCenter, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 230), new Vector2(1400, 50), FontStyle.Bold);
+            _subtitle.supportRichText = true;
+            _arrow = UIKit.Label(_hud, "▲", 46, UIKit.Accent, TextAnchor.MiddleCenter, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -90), new Vector2(80, 80), FontStyle.Bold);
+            _arrowLabel = UIKit.Label(_hud, "", 18, UIKit.Dim, TextAnchor.MiddleCenter, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -145), new Vector2(800, 30));
         }
 
         // ------------------------------------------------------------------ Public API
@@ -329,7 +400,22 @@ namespace Backrooms
                     ? $"CO-OP ROOM: {BackroomsNet.Instance.JoinCode}   ·   PLAYERS: {BackroomsNet.Instance.TotalPlayerCount}"
                     : $"SOLO RUN   ·   ROTATING POOL: {(EntityLibrary.Instance != null ? EntityLibrary.Instance.Defs.Count : 350)} SCPs";
             }
+            var roster = EntityDirector.Instance != null ? EntityDirector.Instance.Roster : null;
+            if (_pauseRoster != null)
+                _pauseRoster.text = roster != null && roster.Count > 0 ? "Down here this time: " + string.Join(", ", roster) : "";
             ShowOnly(_pause);
+        }
+
+        public void Subtitle(string who, string text)
+        {
+            _subtitle.text = "<color=#C9A227>" + who + ":</color> " + text;
+            _subTimer = 4.5f;
+        }
+
+        /// <summary>Show the arrow pointing at a world position for a while (Q - listen).</summary>
+        public void PointTo(Vector3 world, float seconds, string label)
+        {
+            _pointAt = world; _pointTimer = seconds; _arrowLabel.text = label;
         }
 
         public void ShowLoading(string text) { _loadingText.text = text; ShowOnly(_loading); }
@@ -414,6 +500,38 @@ namespace Backrooms
             return sb.ToString();
         }
 
+        private void UpdateObjective(PlayerController p)
+        {
+            var g = _game;
+            var sb = new StringBuilder();
+            sb.Append("<b>AARON'S DRUM SET  ").Append(g.Placed.Count).Append('/').Append(g.TotalPieces).Append("</b>\n");
+            foreach (var id in g.LevelPieces)
+            {
+                string mark = g.Placed.Contains(id) ? "<color=#7FBF6A>✓</color> " : g.Carried.Contains(id) ? "<color=#C9A227>▲</color> " : "<color=#8A8466>·</color> ";
+                string name = DrumKit.NameOf(id);
+                sb.Append(mark).Append(g.Placed.Contains(id) ? "<color=#8A8466>" + name + "</color>" : name);
+                if (g.Carried.Contains(id)) sb.Append("  <size=16><color=#8A8466>(carrying)</color></size>");
+                sb.Append('\n');
+            }
+            _objective.text = sb.ToString();
+
+            // arrow: back to Aaron while you carry pieces, or toward what you heard when you listened
+            _pointTimer -= Time.deltaTime;
+            Vector3? target = null;
+            if (_pointTimer > 0f) target = _pointAt;
+            else if (g.Carried.Count > 0 && g.Room != null) { target = g.Room.Position; _arrowLabel.text = "Aaron"; }
+            _arrow.enabled = target.HasValue;
+            _arrowLabel.enabled = target.HasValue;
+            if (target.HasValue)
+            {
+                Vector3 to = target.Value - p.transform.position; to.y = 0;
+                Vector3 fwd = p.Cam.transform.forward; fwd.y = 0;
+                float ang = Vector3.SignedAngle(fwd, to, Vector3.up);
+                _arrow.rectTransform.localRotation = Quaternion.Euler(0, 0, -ang);
+                _arrowLabel.text = (_pointTimer > 0f ? _arrowLabel.text.Split('·')[0].TrimEnd() : "Aaron") + "  ·  " + Mathf.RoundToInt(to.magnitude) + " m";
+            }
+        }
+
         private void Update()
         {
             if (_coop != null && _coop.gameObject.activeSelf && BackroomsNet.Instance != null)
@@ -450,6 +568,22 @@ namespace Backrooms
                     _hudMicStatus.text = "NO MIC";
                 }
 
+                if (_hudSurveyorStatus != null)
+                {
+                    if (SurveyorAbility.IsSurveyorSelected && p.Surveyor != null)
+                    {
+                        string lidar = p.Surveyor.PulseCooldown01 <= 0.01f
+                            ? "LIDAR [RMB/G]: READY"
+                            : $"LIDAR [RMB/G]: {Mathf.CeilToInt(p.Surveyor.PulseCooldown01 * 10f)}s";
+                        string spool = p.Surveyor.Spool01 > 0.05f ? $" · SPOOL {Mathf.RoundToInt(p.Surveyor.Spool01 * 100)}%" : " · [LMB] MINIGUN";
+                        _hudSurveyorStatus.text = "SURVEYOR · " + lidar + spool;
+                    }
+                    else
+                    {
+                        _hudSurveyorStatus.text = "";
+                    }
+                }
+
                 // Co-Op Squad Top-Right Panel
                 bool online = BackroomsNet.IsOnline;
                 _hudSquadPanel.gameObject.SetActive(online);
@@ -478,7 +612,10 @@ namespace Backrooms
                     _hudTabDossierPanel.gameObject.SetActive(holdTab);
                     if (holdTab) RefreshHudTabDossier();
                 }
+                UpdateObjective(p);
             }
+            _subTimer -= Time.unscaledDeltaTime;
+            if (_subtitle != null) _subtitle.color = new Color(1, 1, 1, Mathf.Clamp01(_subTimer));
 
             _titleTimer -= Time.unscaledDeltaTime;
             if (_titleGroup != null) _titleGroup.alpha = Mathf.Clamp01(_titleTimer > 4f ? (5f - _titleTimer) : _titleTimer / 1.5f);

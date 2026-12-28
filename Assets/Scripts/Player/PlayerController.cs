@@ -13,6 +13,7 @@ namespace Backrooms
     {
         public Camera Cam { get; private set; }
         public Light Flashlight { get; private set; }
+        public SurveyorAbility Surveyor { get; private set; }
         public float Stamina { get; private set; }
         public float Battery { get; private set; }
         public float Sanity { get; private set; }
@@ -35,7 +36,8 @@ namespace Backrooms
         private AudioSource _steps, _heart;
         private bool _grounded, _wasGrounded;
         private Transform _deathLook;
-        private float _shake, _lightCheck, _measured = 1f;
+        private float _shake, _lightCheck, _measured = 1f, _listenCooldown;
+        public float ListenCooldown01 => Mathf.Clamp01(_listenCooldown / Mathf.Max(0.01f, P.listenCooldown));
 
         public static PlayerController Spawn(Vector3 pos, float yaw)
         {
@@ -97,6 +99,8 @@ namespace Backrooms
             Stamina = P.staminaMax;
             Battery = P.flashlightBatteryMax;
             Sanity = P.sanityMax;
+            Surveyor = gameObject.AddComponent<SurveyorAbility>();
+            Surveyor.Init(this);
         }
 
         public void SetSensitivity(float s) => PlayerPrefs.SetFloat("sens", s);
@@ -184,7 +188,7 @@ namespace Backrooms
             }
             else _bob = Mathf.MoveTowards(_bob, Mathf.Round(_bob / Mathf.PI) * Mathf.PI, dt * 3f);
 
-            float bobAmt = P.headBobAmount * (Sprinting ? 1.6f : Crouching ? 0.5f : 1f);
+            float bobAmt = P.headBobAmount * (Sprinting ? 1.6f : Crouching ? 0.5f : 1f) * GraphicsOptions.HeadBob;
             Vector3 headPos = new Vector3(Mathf.Cos(_bob) * bobAmt * 0.5f, _height - P.eyeOffset + Mathf.Abs(Mathf.Sin(_bob)) * bobAmt, 0);
             _shake = Mathf.MoveTowards(_shake, 0f, dt);
             if (_shake > 0) headPos += Random.insideUnitSphere * _shake * 0.05f;
@@ -214,6 +218,15 @@ namespace Backrooms
             float fear = Downed ? 0.9f : (1f - Sanity / P.sanityMax);
             _heart.volume = Mathf.Lerp(_heart.volume, Mathf.Clamp01((fear - 0.35f) * 1.6f) * 0.85f, dt * 2f);
             _heart.pitch = 0.9f + fear * 0.6f;
+
+            // ---------------- listen for the nearest drum piece
+            _listenCooldown -= dt;
+            if (ctl && kb.qKey.wasPressedThisFrame && _listenCooldown <= 0f)
+            {
+                _listenCooldown = P.listenCooldown;
+                NoiseSystem.Emit(transform.position, P.noiseListen);   // standing still and listening isn't silent: you hum, you breathe
+                GameBoot.Instance.Listen();
+            }
 
             // ---------------- interact / revive
             InteractPrompt = Downed ? "DOWNED — CRAWL OR CALL FOR A TEAMMATE ON MIC!" : null;
@@ -264,6 +277,9 @@ namespace Backrooms
 
         public void AddYaw(float degrees) => _yaw += degrees;
 
+        /// <summary>Something horrible happened nearby.</summary>
+        public void SanityHit(float amount) => Sanity = Mathf.Max(0f, Sanity - amount);
+
         public void Shake(float amount) => _shake = Mathf.Max(_shake, amount);
 
         public void Teleport(Vector3 pos, float yaw)
@@ -277,7 +293,7 @@ namespace Backrooms
         public void ResetStats()
         {
             Stamina = P.staminaMax; Battery = P.flashlightBatteryMax; Sanity = P.sanityMax;
-            Downed = false; Dead = false; Flashlight.enabled = false; DistanceWalked = 0;
+            Downed = false; Dead = false; Flashlight.enabled = false; DistanceWalked = 0; _listenCooldown = 0f;
         }
 
         public void SetDowned(bool downed, string attacker)

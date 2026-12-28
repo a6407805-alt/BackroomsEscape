@@ -56,15 +56,22 @@ namespace Backrooms.EditorTools
             w.minSize = new Vector2(520, 560);
         }
 
-        /// <summary>Headless CLI build entry point (-executeMethod Backrooms.EditorTools.BackroomsPublisher.BuildCli).</summary>
+        /// <summary>
+        /// Headless CLI build entry point:
+        /// Unity.exe -batchmode -quit -projectPath . -executeMethod Backrooms.EditorTools.BackroomsPublisher.BuildCli -buildVersion 0.3.0
+        /// Builds Builds/Windows and zips it to Builds/BackroomsEscape-Windows.zip (uploading is separate).
+        /// </summary>
         public static void BuildCli()
         {
             BackroomsProjectSetup.RepairFromCli();
-            PlayerSettings.bundleVersion = "0.2.0";
+            var args = System.Environment.GetCommandLineArgs();
+            int vi = System.Array.IndexOf(args, "-buildVersion");
+            if (vi >= 0 && vi + 1 < args.Length) PlayerSettings.bundleVersion = args[vi + 1];
             AssetDatabase.SaveAssets();
+            Debug.Log("[BackroomsEscape CLI] Building version " + PlayerSettings.bundleVersion);
 
             int catalogCount = ScpCatalog.BuildAll().Count;
-            Debug.Log($"[BackroomsEscape CLI] ScpCatalog verified: {catalogCount} procedural SCPs (+ 5 glTF = {catalogCount + 5} total).");
+            Debug.Log($"[BackroomsEscape CLI] ScpCatalog verified: {catalogCount} procedural SCPs (+ glTF SCPs from StreamingAssets/Entities).");
 
             if (Directory.Exists(BuildDir)) Directory.Delete(BuildDir, true);
             Directory.CreateDirectory(BuildDir);
@@ -83,7 +90,7 @@ namespace Backrooms.EditorTools
             if (report.summary.result != BuildResult.Succeeded)
             {
                 Debug.LogError("[BackroomsEscape CLI] Build failed: " + report.summary.result);
-                EditorApplication.Exit(1);
+                if (Application.isBatchMode) EditorApplication.Exit(1);
                 return;
             }
             foreach (string d in Directory.GetDirectories(BuildDir, "*DoNotShip")) Directory.Delete(d, true);
@@ -91,6 +98,15 @@ namespace Backrooms.EditorTools
             if (File.Exists(zipPath)) File.Delete(zipPath);
             ZipFile.CreateFromDirectory(BuildDir, zipPath, System.IO.Compression.CompressionLevel.Optimal, false);
             Debug.Log("[BackroomsEscape CLI] Built & zipped " + zipPath + " (" + (new FileInfo(zipPath).Length / 1048576f).ToString("0.00") + " MB)");
+        }
+
+        /// <summary>Same as the command-line build, from the editor: Builds/Windows + Builds/BackroomsEscape-Windows.zip, no upload.</summary>
+        [MenuItem("Backrooms/Build Windows Zip (no upload)", priority = 2)]
+        private static void BuildZipMenu()
+        {
+            if (!EditorUtility.DisplayDialog("Build BackroomsEscape", "Build version " + PlayerSettings.bundleVersion + " for Windows and zip it into Builds/?\n\n(This does not upload anything.)", "Build", "Cancel")) return;
+            BuildCli();
+            EditorUtility.RevealInFinder(Path.Combine("Builds", ZipName));
         }
 
         [MenuItem("Backrooms/Capture Launcher Art (Play mode) %#&k", priority = 1)]   // Ctrl+Shift+Alt+K

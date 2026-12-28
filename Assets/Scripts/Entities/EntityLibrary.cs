@@ -106,7 +106,15 @@ namespace Backrooms
         public EntityDef GetByIndex(int idx) => idx >= 0 && idx < Defs.Count ? Defs[idx] : null;
 
         public static bool UsesGltf(EntityDef def) =>
-            def != null && !string.IsNullOrEmpty(def.model) && !string.IsNullOrEmpty(def.ModelPath) && File.Exists(def.ModelPath);
+            def != null && !string.IsNullOrEmpty(def.model) && !string.IsNullOrEmpty(def.ModelPath)
+            && !def.model.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)
+            && !def.model.EndsWith(".bin.gz", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(def.ModelPath);
+
+        public static bool UsesDuel(EntityDef def) =>
+            def != null && !string.IsNullOrEmpty(def.model) && !string.IsNullOrEmpty(def.ModelPath)
+            && (def.model.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) || def.model.EndsWith(".bin.gz", StringComparison.OrdinalIgnoreCase))
+            && File.Exists(def.ModelPath);
 
         public async Task<GltfImport> Model(EntityDef def)
         {
@@ -136,6 +144,12 @@ namespace Backrooms
         public async Task<(Animation legacyAnim, ProceduralScpRig procRig)> SpawnVisuals(EntityDef def, Transform parent)
         {
             if (parent == null || def == null) return (null, null);
+
+            if (UsesDuel(def))
+            {
+                DuelModelLoader.Instantiate(def.ModelPath, parent, def.height);
+                return (null, null);
+            }
 
             if (UsesGltf(def))
             {
@@ -217,17 +231,21 @@ namespace Backrooms
         public UnityEngine.Material GenerateMaterial(GLTFast.Schema.MaterialBase gltfMaterial, IGltfReadable gltf, bool pointsSupport = false)
         {
             Color color = Color.white;
-            Texture2D tex = null;
+            Texture2D tex = null, normal = null;
+            float smoothness = 0.2f, bump = 1f;
             var pbr = gltfMaterial.PbrMetallicRoughness;
             if (pbr != null)
             {
                 color = pbr.BaseColor;
                 var ti = pbr.BaseColorTexture;
                 if (ti != null && ti.index >= 0) tex = gltf.GetTexture(ti.index);
+                smoothness = Mathf.Clamp01(1f - pbr.roughnessFactor) * 0.6f;   // keep skin/cloth from looking wet under the fluorescents
             }
+            var ni = gltfMaterial.NormalTexture;
+            if (ni != null && ni.index >= 0) { normal = gltf.GetTexture(ni.index); bump = ni.scale; }
             UnityEngine.Material m = gltfMaterial.GetAlphaMode() == GLTFast.Schema.MaterialBase.AlphaMode.Mask
-                ? Mats.Cutout(color, tex, gltfMaterial.alphaCutoff)
-                : Mats.Lit(color, tex, 0.2f);
+                ? Mats.CutoutNormal(color, tex, normal, gltfMaterial.alphaCutoff, smoothness, bump)
+                : Mats.LitNormal(color, tex, normal, smoothness, bump);
             m.name = gltfMaterial.name;
             return m;
         }

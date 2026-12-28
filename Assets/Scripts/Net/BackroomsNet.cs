@@ -812,6 +812,8 @@ namespace Backrooms
             if (VoiceMimicSystem.Instance != null && VoiceMimicSystem.Instance.IsSpeaking) f |= 8;
             if (p.Downed) f |= 16;
             if (p.Dead) f |= 32;
+            if (SurveyorAbility.IsSurveyorSelected) f |= 64;
+            if (p.Surveyor != null && (p.Surveyor.IsFiring || p.Surveyor.Spool01 > 0.25f)) f |= 128;
             return f;
         }
 
@@ -826,6 +828,7 @@ namespace Backrooms
             if ((flags & 8) != 0) av.Speaking = true;
             av.Downed = (flags & 16) != 0;
             av.Dead = (flags & 32) != 0;
+            av.SetSurveyor((flags & 64) != 0, (flags & 128) != 0);
         }
 
         private void SendClientPose()

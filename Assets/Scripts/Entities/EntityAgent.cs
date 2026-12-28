@@ -28,6 +28,14 @@ namespace Backrooms
 
         private MazeField _field;
         private PlayerController _player;
+
+        // ---- from the drum-set/pit branch: hidden-until-lit entities, traps, apparitions, and the toilet pit's tiers
+        private bool _hidden;
+        private Renderer[] _renderers;
+        private static PitLevel Pit => GameBoot.Instance != null ? GameBoot.Instance.Pit : null;
+        private static float GroundAt(Vector3 p) => Pit != null ? Pit.HeightAt(p) : 0f;
+        private bool Phase => Def.phaseThroughWalls || Pit != null;   // the pit has no maze: things just come at you
+        private float FlatDist => _player == null ? 999f : Vector2.Distance(new Vector2(transform.position.x, transform.position.z), new Vector2(_player.transform.position.x, _player.transform.position.z));
         private Animation _anim;
         private ProceduralScpRig _procRig;
         private bool _visualsReady;
@@ -35,7 +43,7 @@ namespace Backrooms
         private List<Vector2Int> _path;
         private int _pathIdx;
         private Vector2Int _pathGoal;
-        private float _repath, _stateTime, _age, _sinceSeen, _nextLine, _nextBait, _idleFor;
+        private float _repath, _stateTime, _age, _sinceSeen, _nextLine, _nextBait, _idleFor, _staggerTimer;
         private Vector3 _investigate;
         private string _playing;
         private bool _killed;
@@ -105,9 +113,12 @@ namespace Backrooms
                 return;
             }
 
+            _renderers = GetComponentsInChildren<Renderer>();
             State initial = Def.behaviour == "stalker" ? State.Spawning
-                          : (Def.behaviour == "shy" || Def.behaviour == "doorman" || Def.behaviour == "ambusher") ? State.Idle
+                          : (Def.behaviour == "shy" || Def.behaviour == "doorman" || Def.behaviour == "ambusher" || Def.behaviour == "apparition" || Def.behaviour == "trap") ? State.Idle
+                          : Def.spawnClipTime > 0f ? State.Spawning
                           : State.Wander;
+            if (Def.behaviour == "trap") SetHidden(true);
             Enter(initial);
         }
 
@@ -226,6 +237,25 @@ namespace Backrooms
             BackroomsNet.Instance?.BroadcastEntityCue(NetId, cueKind, stolenClipId);
         }
 
+        private void SetHidden(bool h)
+        {
+            _hidden = h;
+            if (_renderers != null) foreach (var r in _renderers) if (r != null) r.enabled = !h;
+        }
+
+        /// <summary>visibility "flashlight": only shows up inside your beam (or when your sanity is nearly gone).</summary>
+        private void UpdateVisibility()
+        {
+            if (Def.visibility != "flashlight" || Def.behaviour == "trap" || _player == null) return;
+            bool show = _player.Sanity < GameConfig.Current.player.sanityMax * 0.2f;
+            if (!show && _player.Flashlight.enabled)
+            {
+                Vector3 to = transform.position + Vector3.up * Def.height * 0.6f - _player.Flashlight.transform.position;
+                show = to.magnitude < _player.Flashlight.range && Vector3.Angle(_player.Flashlight.transform.forward, to) < _player.Flashlight.spotAngle * 0.5f;
+            }
+            if (show == _hidden) SetHidden(!show);
+        }
+
         private void PlaySoundOrSynth(string[] files, ProceduralScpAudio.CueKind fallback)
         {
             var c = Def.RandomSound(files);
@@ -254,7 +284,7 @@ namespace Backrooms
 
         public bool VisibleTo(PlayerController p, float maxDist = 40f)
         {
-            if (p == null || p.Cam == null || !_visualsReady) return false;
+            if (p == null || p.Cam == null || !_visualsReady || _hidden) return false;
             Vector3 vp = p.Cam.WorldToViewportPoint(Chest);
             if (vp.z <= 0 || vp.z > maxDist || vp.x < 0.04f || vp.x > 0.96f || vp.y < 0.04f || vp.y > 0.96f) return false;
             return Clear(p.Cam.transform.position, Chest);
@@ -412,9 +442,34 @@ namespace Backrooms
             var want = Quaternion.LookRotation(dir);
             transform.rotation = Quaternion.RotateTowards(transform.rotation, want, Def.turnSpeed * Time.deltaTime);
             float move = Mathf.Min(dist, speed * Time.deltaTime);
-            transform.position = new Vector3(pos.x + dir.x * move, 0f, pos.z + dir.z * move);
+            var np = new Vector3(pos.x + dir.x * move, 0f, pos.z + dir.z * move);
+            np.y = GroundAt(np);
+            transform.position = np;
             _procRig?.SetMotion(speed > Def.walkSpeed + 1.2f ? "run" : "walk", speed);
             return new Vector2(target.x - transform.position.x, target.z - transform.position.z).magnitude < 0.6f;
+        }
+
+        /// <summary>Surveyor minigun / acoustic shockwave knockback &amp; stagger.</summary>
+        public void PushBack(Vector3 dir, float distance, float staggerSeconds)
+        {
+            if (IsClientPuppet || Current == State.Loading) return;
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.001f) return;
+            dir.Normalize();
+            Vector3 p = transform.position + dir * distance;
+            if (_field != null && !Phase)
+            {
+                // Keep within walkable floor if not phasing
+                var cell = _field.CellAt(p);
+                p = Vector3.Lerp(transform.position, _field.CellCenter(cell), 0.7f);
+            }
+            p.y = GroundAt(p);
+            transform.position = p;
+            if (staggerSeconds > 0f)
+            {
+                _staggerTimer = Mathf.Max(_staggerTimer, staggerSeconds);
+                if (Current == State.Attack) Enter(State.Chase);
+            }
         }
 
         private void Face(Vector3 worldPos)
@@ -427,6 +482,7 @@ namespace Backrooms
 
         private Vector3 RandomNearbyCell()
         {
+            if (Pit != null) return Pit.RandomSpot(transform.position, 2f, 20f);
             var cells = Pathfinder.Reachable(_field, _field.CellAt(transform.position), 6, 400);
             var c = cells[Random.Range(0, cells.Count)].cell;
             return _field.CellCenter(c);
@@ -452,6 +508,16 @@ namespace Backrooms
             if (Current == State.Loading || _player == null || _field == null) return;
             _stateTime += dt;
             _age += dt;
+
+            if (_staggerTimer > 0f)
+            {
+                _staggerTimer -= dt;
+                CurrentMotionSpeed = 0f;
+                return;
+            }
+
+            UpdateVisibility();
+            if (Def.sanityDrain > 0f && !_hidden && FlatDist < 10f) _player.SanityHit(Def.sanityDrain * dt);
 
             BackroomsNet.GatherTargets(_player, _targets);
             bool anyTargets = NearestTarget(out var nearest, out float nearestDist);
@@ -490,7 +556,7 @@ namespace Backrooms
             }
 
             // Melee Attack Trigger against ANY standing player in range
-            if (anyTargets && Current != State.Attack && Current != State.Frozen && Current != State.Spawning && Current != State.Leaving
+            if (anyTargets && !Def.harmless && Def.behaviour != "trap" && Current != State.Attack && Current != State.Frozen && Current != State.Spawning && Current != State.Leaving
                 && !(Def.behaviour == "shy" && Current == State.Idle))
             {
                 if (nearestDist < Def.attackRange && Mathf.Abs(nearest.pos.y - transform.position.y) < 1.6f)
@@ -545,8 +611,15 @@ namespace Backrooms
 
         private void TickSpawning()
         {
+            if (Def.behaviour != "stalker")
+            {
+                // e.g. getting up off the floor
+                if (_stateTime >= Def.spawnClipTime) Enter(State.Wander);
+                return;
+            }
+            float ground = GroundAt(transform.position);
             float t = Mathf.Clamp01(_stateTime / 2.3f);
-            transform.position = new Vector3(transform.position.x, Mathf.Lerp(-Def.height, 0f, Mathf.SmoothStep(0, 1, t)), transform.position.z);
+            transform.position = new Vector3(transform.position.x, ground + Mathf.Lerp(-Def.height, 0f, Mathf.SmoothStep(0, 1, t)), transform.position.z);
             if (_hasFocus) Face(_focusTarget.pos);
             if (t >= 1f) Enter(State.Chase);
         }
@@ -554,6 +627,12 @@ namespace Backrooms
         private void TickIdle(bool anyTargets, PlayerTarget nearest, float nearestDist)
         {
             CurrentMotionSpeed = 0f;
+            switch (Def.behaviour)
+            {
+                case "apparition": TickApparition(); return;
+                case "trap": TickTrap(); return;
+                case "noisemaker": TickNoisemaker(); return;
+            }
             if (!anyTargets) return;
 
             if (Def.behaviour == "shy")
@@ -586,6 +665,7 @@ namespace Backrooms
 
         private void TickWander(bool anyTargets, PlayerTarget nearest, float nearestDist)
         {
+            if (Def.behaviour == "noisemaker") { TickNoisemaker(); return; }
             if (anyTargets && CheckSenses(nearest, nearestDist)) return;
             if (Def.behaviour == "weeping" && anyTargets)
             {
@@ -596,7 +676,7 @@ namespace Backrooms
             }
             if (_path == null && _stateTime < 0.1f) _investigate = RandomNearbyCell();
             float speed = Def.fearsFlashlight && IsHitByAnyFlashlight() ? Def.walkSpeed * 0.2f : Def.walkSpeed;
-            if (MoveTo(_investigate, speed, Def.phaseThroughWalls)) Enter(State.Idle);
+            if (MoveTo(_investigate, speed, Phase)) Enter(State.Idle);
             if (_stateTime > 20f) Enter(State.Idle);
         }
 
@@ -608,7 +688,7 @@ namespace Backrooms
                 return;
 
             float speed = Def.fearsFlashlight && IsHitByAnyFlashlight() ? Def.walkSpeed * 0.25f : Def.runSpeed;
-            if (MoveTo(_investigate, speed, Def.phaseThroughWalls))
+            if (MoveTo(_investigate, speed, Phase))
             {
                 _procRig?.SetMotion("idle", 0f);
                 PlayLegacy(Def.clips.idle, true, 1f);
@@ -712,7 +792,7 @@ namespace Backrooms
             if (Def.fearsFlashlight && IsHitByAnyFlashlight())
                 speed *= 0.18f;
 
-            MoveTo(_investigate, speed, Def.phaseThroughWalls);
+            MoveTo(_investigate, speed, Phase);
 
             if (!alwaysKnows && _sinceSeen > Def.loseInterestTime)
                 Enter(State.Wander);
@@ -729,7 +809,7 @@ namespace Backrooms
                     new Vector2(transform.position.x, transform.position.z),
                     new Vector2(_focusTarget.pos.x, _focusTarget.pos.z));
 
-                if (dist < Def.attackRange + 1.25f)
+                if (!Def.harmless && dist < Def.attackRange + 1.25f)
                 {
                     if (BackroomsNet.IsOnline)
                     {
@@ -753,13 +833,92 @@ namespace Backrooms
             if (Def.behaviour == "stalker")
             {
                 float t = Mathf.Clamp01(_stateTime / 2.5f);
-                transform.position = new Vector3(transform.position.x, Mathf.Lerp(0f, -Def.height - 0.5f, t), transform.position.z);
+                transform.position = new Vector3(transform.position.x, GroundAt(transform.position) + Mathf.Lerp(0f, -Def.height - 0.5f, t), transform.position.z);
                 if (t >= 1f) Destroy(gameObject);
             }
-            else if (!IsWatchedByAnyTarget(45f) || _stateTime > 15f)
+            else
             {
-                Destroy(gameObject);
+                if (Def.behaviour == "noisemaker" && _player != null)
+                {
+                    PlayLegacy(Def.clips.walk, true, Def.walkAnimSpeed);
+                    Vector3 away = transform.position + (transform.position - _player.transform.position).normalized * 5f;
+                    MoveTo(away, Def.walkSpeed * 1.5f, true);
+                }
+                if (!IsWatchedByAnyTarget(45f) || _stateTime > 15f) Destroy(gameObject);
             }
+        }
+
+        // ------------------------------------------------------------------ the stranger ones
+        /// <summary>Stands at the edge of your vision. Look straight at it and it's gone - and so is some of your sanity.</summary>
+        private void TickApparition()
+        {
+            if (_player == null) return;
+            Face(_player.transform.position);
+            if (_hidden) return;
+            Vector3 vp = _player.Cam.WorldToViewportPoint(transform.position + Vector3.up * Def.height * 0.6f);
+            bool lookedAt = vp.z > 0 && Mathf.Abs(vp.x - 0.5f) < 0.18f && Mathf.Abs(vp.y - 0.5f) < 0.3f && VisibleTo(_player, 35f);
+            if (lookedAt || _stateTime > 16f)
+            {
+                if (lookedAt) { _player.SanityHit(10f); _player.Shake(0.3f); PlaySoundOrSynth(Def.sounds.alert, ProceduralScpAudio.CueKind.Alert); }
+                Destroy(gameObject, 0.05f);
+                SetHidden(true);
+                return;
+            }
+            // when you're not looking, it moves closer
+            if (!VisibleTo(_player, 40f) && _stateTime > 3f && Random.value < Time.deltaTime * 0.6f)
+            {
+                Vector3 back = _player.transform.position - _player.transform.forward * Random.Range(4f, 8f) + _player.transform.right * Random.Range(-5f, 5f);
+                back.y = GroundAt(back);
+                transform.position = back;
+                PlaySoundOrSynth(Def.sounds.idleLines, ProceduralScpAudio.CueKind.Idle);
+            }
+        }
+
+        /// <summary>Waits under the floor. Get close and it comes up for you.</summary>
+        private void TickTrap()
+        {
+            if (_player == null) return;
+            float d = FlatDist;
+            if (_hidden)
+            {
+                if (d < Def.attackRange + 1.6f)
+                {
+                    SetHidden(false);
+                    PlayLegacy(Def.clips.special, false, 1.4f);
+                    PlaySoundOrSynth(Def.sounds.alert, ProceduralScpAudio.CueKind.Alert);
+                    _stateTime = 0f;
+                }
+                return;
+            }
+            Face(_player.transform.position);
+            if (_stateTime > 0.9f && !_killed)
+            {
+                if (d < Def.attackRange)
+                {
+                    _focusTarget = new PlayerTarget { slot = 0, pos = _player.transform.position, head = _player.Cam.transform.position };
+                    _hasFocus = true;
+                    Enter(State.Attack);
+                    return;
+                }
+                if (_stateTime > 6f) Destroy(gameObject);
+            }
+        }
+
+        /// <summary>Rolls up to you and makes an awful racket - harmless, but everything that hunts by sound hears it.</summary>
+        private void TickNoisemaker()
+        {
+            if (_player == null) return;
+            if (FlatDist < 4.5f)
+            {
+                PlaySoundOrSynth(Def.sounds.alert, ProceduralScpAudio.CueKind.Alert);
+                NoiseSystem.Emit(transform.position, 38f);
+                _player.SanityHit(12f);
+                _player.Shake(0.4f);
+                Enter(State.Leaving);
+                return;
+            }
+            PlayLegacy(Def.clips.walk, true, Def.walkAnimSpeed);
+            MoveTo(_player.transform.position, Def.walkSpeed, Phase);
         }
     }
 }

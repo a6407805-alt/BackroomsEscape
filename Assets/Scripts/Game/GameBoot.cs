@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
@@ -20,6 +21,25 @@ namespace Backrooms
         public ChunkManager Chunks { get; private set; }
         public MazeField Field { get; private set; }
         public int LevelIndex { get; private set; }
+        public GameUI UI => _ui;
+        public AaronRoom Room { get; private set; }
+        public PitLevel Pit { get; private set; }
+        /// <summary>Drum pieces back on Aaron's kit / in your hands right now.</summary>
+        public readonly HashSet<string> Placed = new HashSet<string>();
+        public readonly List<string> Carried = new List<string>();
+        public bool KitComplete
+        {
+            get
+            {
+                foreach (var l in _cfg.levels) foreach (var id in l.drumPieces) if (!Placed.Contains(id)) return false;
+                return true;
+            }
+        }
+        public int TotalPieces { get { int n = 0; foreach (var l in _cfg.levels) n += l.drumPieces.Length; return n; } }
+        public string[] LevelPieces => _cfg.levels[LevelIndex].drumPieces;
+        /// <summary>Where each of this level's pieces lies (cell for maze levels, world position for the pit).</summary>
+        public readonly Dictionary<string, Vector3> PieceSpots = new Dictionary<string, Vector3>();
+        private readonly Dictionary<Vector2Int, string> _pieceCells = new Dictionary<Vector2Int, string>();
         public int RunSeed => _runSeed;
 
         private GameConfig _cfg;
@@ -51,7 +71,6 @@ namespace Backrooms
             Application.runInBackground = true; // critical for Co-Op & proximity voice
             _cfg = GameConfig.Load();
             AudioListener.volume = PlayerPrefs.GetFloat("vol", 0.8f);
-            QualitySettings.vSyncCount = 1;
 
             _library = new GameObject("Entities").AddComponent<EntityLibrary>();
             _library.transform.SetParent(transform, false);
@@ -72,6 +91,7 @@ namespace Backrooms
             BuildPostProcessing();
             Player = PlayerController.Spawn(Vector3.zero, 0f);
             Player.ControlsEnabled = false;
+            GraphicsOptions.ApplyAll();
         }
 
         private IEnumerator Start()
@@ -128,6 +148,8 @@ namespace Backrooms
             _runTime = 0f;
             _director.ResetRunDossier();
             Player.ResetStats();
+            Placed.Clear();
+            Carried.Clear();
             BuildLevel(0, attract: false);
             if (BackroomsNet.IsHost)
                 _net.BroadcastRunState(_runSeed, LevelIndex, Mode.Playing);
@@ -198,24 +220,102 @@ namespace Backrooms
             var theme = _cfg.levels[LevelIndex];
             _director.Clear();
             Chunks.Clear();
+            if (Room != null) Destroy(Room.gameObject);
+            if (Pit != null) Destroy(Pit.gameObject);
+            Room = null; Pit = null;
             int seed = (int)Hash.U(_runSeed, LevelIndex, 7);
             Field = new MazeField(seed, _cfg.world.cellSize, _cfg.world.chunkCells, theme);
-            Chunks.Init(Field, _cfg.world);
-            Chunks.Target = Player.transform;
-            Vector3 start = Field.CellCenter(Field.StartCell);
-            if (!attract && BackroomsNet.IsOnline)
+            PieceSpots.Clear();
+            _pieceCells.Clear();
+
+            Vector3 roomCenter;
+            if (theme.layout == "pit")
             {
-                int slot = _net.MySlot;
-                start += new Vector3(((slot % 3) - 1) * 0.55f, 0f, ((slot / 3) - 0.5f) * 0.55f);
+                Chunks.enabled = false;
+                Pit = PitLevel.Create(theme, seed);
+                roomCenter = Pit.RimSpot;
+                for (int i = 0; i < theme.drumPieces.Length; i++)
+                    PieceSpots[theme.drumPieces[i]] = Pit.PieceSpot(i, theme.drumPieces.Length);
+                foreach (var kv in PieceSpots)
+                    if (!Placed.Contains(kv.Key) && !Carried.Contains(kv.Key)) DrumPickup.Create(Pit.transform, kv.Value, kv.Key);
             }
-            Player.Teleport(start, (seed & 3) * 90f);
-            Chunks.BuildAllNow();
+            else
+            {
+                Chunks.enabled = true;
+                PlacePieces(theme, seed);
+                Chunks.Init(Field, _cfg.world);
+                Chunks.Target = Player.transform;
+                Chunks.PieceAt = c => _pieceCells.TryGetValue(c, out var id) && !Placed.Contains(id) && !Carried.Contains(id) && State != Mode.Menu ? id : null;
+                roomCenter = Field.CellCenter(Field.StartCell);
+            }
+            if (attract)
+            {
+                Player.Teleport(roomCenter + new Vector3(0, 0, -3f), Random.Range(0, 4) * 90f);
+            }
+            else
+            {
+                Room = AaronRoom.Create(roomCenter, theme.drumPieces);
+                Vector3 start = roomCenter + new Vector3(0, 0, -3.2f);
+                if (BackroomsNet.IsOnline)
+                {
+                    // co-op: spread the squad out in front of Aaron's kit
+                    int slot = _net.MySlot;
+                    start += new Vector3(((slot % 3) - 1) * 0.9f, 0f, -((slot / 3)) * 0.9f);
+                }
+                Player.Teleport(start, 0f);
+            }
+            if (theme.layout != "pit") Chunks.BuildAllNow();
             ApplyTheme(theme);
             if (!attract)
             {
                 _director.Begin(Field, theme, Player);
                 _ui.LevelTitle(theme.displayName.ToUpperInvariant(), theme.subtitle);
+                _ui.Toast(LevelIndex == 0
+                    ? "Someone took Aaron's drum set apart and hid it in the Backrooms. He is very angry. Find the pieces. [Q] listen"
+                    : "Aaron came with you. Of course he did. More of his kit is down here.", 8f);
             }
+        }
+
+        /// <summary>Hide this level's drum pieces in a ring of cells around Aaron's corner.</summary>
+        private void PlacePieces(LevelTheme theme, int seed)
+        {
+            int n = theme.drumPieces.Length;
+            for (int i = 0; i < n; i++)
+            {
+                float a = (i / (float)n + Hash.F(seed, i, 0, 41) * 0.6f) * Mathf.PI * 2f;
+                float d = Mathf.Lerp(theme.pieceMinCells, theme.pieceMaxCells, (i + Hash.F(seed, i, 0, 42)) / Mathf.Max(1, n));
+                var cell = Field.StartCell + new Vector2Int(Mathf.RoundToInt(Mathf.Cos(a) * d), Mathf.RoundToInt(Mathf.Sin(a) * d));
+                while (_pieceCells.ContainsKey(cell)) cell += Vector2Int.right;
+                _pieceCells[cell] = theme.drumPieces[i];
+                Field.OpenCells.Add(cell);
+                PieceSpots[theme.drumPieces[i]] = Field.CellCenter(cell);
+            }
+        }
+
+        public void PickUpPiece(string id)
+        {
+            if (!Carried.Contains(id)) Carried.Add(id);
+            _ui.Toast("Got the " + DrumKit.NameOf(id).ToLowerInvariant() + ". Bring it back to Aaron - follow the noise.", 5f);
+        }
+
+        public void DeliverPieces()
+        {
+            foreach (var id in Carried) Placed.Add(id);
+            Carried.Clear();
+        }
+
+        /// <summary>Q: you stop and listen - which way is the nearest piece still missing on this level?</summary>
+        public void Listen()
+        {
+            Vector3 best = default; float bd = float.MaxValue; string bid = null;
+            foreach (var kv in PieceSpots)
+            {
+                if (Placed.Contains(kv.Key) || Carried.Contains(kv.Key)) continue;
+                float d = (kv.Value - Player.transform.position).sqrMagnitude;
+                if (d < bd) { bd = d; best = kv.Value; bid = kv.Key; }
+            }
+            if (bid == null) { _ui.Toast(Carried.Count > 0 ? "Nothing else down here. Take it back to Aaron." : "You hear only Aaron, drumming.", 3f); return; }
+            _ui.PointTo(best, 4f, "a faint ringing - the " + DrumKit.NameOf(bid).ToLowerInvariant());
         }
 
         public void ExitReached()
@@ -247,6 +347,7 @@ namespace Backrooms
             {
                 State = Mode.Won;
                 _director.Clear();
+                if (Room != null) Destroy(Room.gameObject);
                 if (BackroomsNet.IsHost)
                     _net.BroadcastRunState(_runSeed, LevelIndex, Mode.Won);
                 SetCursor(false);
@@ -277,7 +378,7 @@ namespace Backrooms
             int mins = Mathf.FloorToInt(_runTime / 60f), secs = Mathf.FloorToInt(_runTime % 60f);
             var theme = _cfg.levels[LevelIndex];
             int logged = _director != null ? _director.EncounteredIds.Count : 0;
-            return $"Reached {theme.displayName} - {theme.subtitle}\nTime {mins}:{secs:00}   ·   Walked {Player.DistanceWalked:0} m   ·   SCPs Logged {logged}";
+            return $"Reached {theme.displayName} - {theme.subtitle}\nAaron's drum set: {Placed.Count}/{TotalPieces} pieces\nTime {mins}:{secs:00}   ·   Walked {Player.DistanceWalked:0} m   ·   SCPs Logged {logged}";
         }
 
         public void ToMenu()
@@ -351,6 +452,8 @@ namespace Backrooms
                 if (State == Mode.Playing) SetPaused(true);
                 else if (State == Mode.Paused) SetPaused(false);
             }
+            if (kb != null && (kb.f11Key.wasPressedThisFrame || ((kb.leftAltKey.isPressed || kb.rightAltKey.isPressed) && kb.enterKey.wasPressedThisFrame)))
+                GraphicsOptions.ToggleFullscreen();
             if (State == Mode.Playing) _runTime += Time.deltaTime;
             if (State == Mode.Menu && Player != null) Player.AddYaw(Time.deltaTime * 4f);
             if (State == Mode.Playing && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked)
@@ -372,6 +475,7 @@ namespace Backrooms
             {
                 Player.Cam.clearFlags = CameraClearFlags.SolidColor;
                 Player.Cam.backgroundColor = t.fogColor * 0.5f;
+                Player.Cam.farClipPlane = t.layout == "pit" ? 450f : 120f;
             }
             _hum.volume = t.humVolume;
             foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
@@ -402,6 +506,17 @@ namespace Backrooms
             _lens.intensity.Override(0f);
             _volume.sharedProfile = profile;
             ApplyBrightness();
+        }
+
+        private bool _effects = true;
+
+        /// <summary>Settings: film grain, chromatic aberration and lens distortion on or off (fear effects included).</summary>
+        public void ApplyEffects(bool on)
+        {
+            _effects = on;
+            if (_grain != null) _grain.active = on;
+            if (_chroma != null) _chroma.active = on;
+            if (_lens != null) _lens.active = on;
         }
 
         public void ApplyBrightness()

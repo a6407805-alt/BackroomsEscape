@@ -17,6 +17,8 @@ namespace Backrooms
         public readonly HashSet<string> EncounteredIds = new HashSet<string>();
 
         public const int RosterPerFloor = 18;
+        /// <summary>Names of this floor's line-up (pause menu).</summary>
+        public List<string> Roster => ActiveRoster.ConvertAll(d => d.name);
 
         private MazeField _field;
         private LevelTheme _theme;
@@ -87,8 +89,8 @@ namespace Backrooms
             for (int i = 0; i < all.Count; i++)
             {
                 var d = all[i];
-                if (d.spawnWeight <= 0f) continue;
-                bool matchesLevel = d.levels == null || d.levels.Length == 0 || System.Array.IndexOf(d.levels, theme.id) >= 0;
+                if (d.spawnWeight <= 0f || d.role == "npc") continue;   // Aaron and other characters are never spawned as monsters
+                bool matchesLevel = d.levels == null || d.levels.Length == 0 || System.Array.IndexOf(d.levels, theme.id) >= 0 || System.Array.IndexOf(d.levels, "any") >= 0;
                 if (!matchesLevel) continue;
 
                 if (EntityLibrary.UsesGltf(d)) gltfPool.Add(d);
@@ -120,7 +122,7 @@ namespace Backrooms
                 }
             }
 
-            PickN(gltfPool, 2);      // 2 classic glTF SCPs per floor
+            PickN(gltfPool, Mathf.Max(2, theme.rosterSize));   // the real SCP - Containment Breach models (rosterSize per floor)
             PickN(voicePool, 4);     // 4 voice-recording / mimic SCPs so mic baiting is always present!
             PickN(weepingPool, 3);   // 3 freeze-when-watched SCPs
             PickN(darkDoorPool, 4);  // 4 shadow / doorway / light-breaker SCPs
@@ -203,7 +205,13 @@ namespace Backrooms
             float r = Random.value * total;
             EntityDef pick = options[0];
             foreach (var d in options) { r -= d.spawnWeight; if (r <= 0) { pick = d; break; } }
-            Spawn(pick);
+            var first = Spawn(pick);
+            for (int i = 1; i < pick.groupSize && first != null; i++)
+            {
+                Vector3 p = first.transform.position + new Vector3(Random.Range(-2f, 2f), 0, Random.Range(-2f, 2f));
+                if (GameBoot.Instance.Pit != null) p.y = GameBoot.Instance.Pit.HeightAt(p); else p = _field.CellCenter(_field.CellAt(p));
+                Alive.Add(EntityAgent.Create(pick, _field, _player, p, first.transform.eulerAngles.y));
+            }
         }
 
         public EntityAgent Spawn(EntityDef def)
@@ -220,6 +228,8 @@ namespace Backrooms
             return a;
         }
 
+        private static bool Return(Vector3 p, out Vector3 pos) { pos = p; return true; }
+
         private bool FindSpot(EntityDef def, out Vector3 pos, out Vector3 anchorPos)
         {
             pos = default;
@@ -227,7 +237,28 @@ namespace Backrooms
             if (_targets.Count > 0)
                 anchorPos = _targets[Random.Range(0, _targets.Count)].pos;
 
+            var pit = GameBoot.Instance.Pit;
+            if (pit != null)
+            {
+                for (int tries = 0; tries < 20; tries++)
+                {
+                    Vector3 p = pit.RandomSpot(anchorPos, def.behaviour == "apparition" ? 6f : def.minSpawnDistance, def.behaviour == "apparition" ? 14f : def.maxSpawnDistance);
+                    if (def.behaviour == "stalker" || def.behaviour == "trap") return Return(p, out pos);
+                    Vector3 vp = _player.Cam.WorldToViewportPoint(p + Vector3.up);
+                    bool onScreen = vp.z > 0 && vp.x > -0.1f && vp.x < 1.1f && vp.y > -0.1f && vp.y < 1.1f;
+                    if (onScreen && !Physics.Linecast(_player.Cam.transform.position, p + Vector3.up, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    return Return(p, out pos);
+                }
+                return false;
+            }
             float S = _field.S;
+            if (def.behaviour == "trap")
+            {
+                // somewhere along the way you're facing
+                var ahead = _field.CellAt(_player.transform.position + _player.transform.forward * Random.Range(10f, 22f));
+                foreach (var (cell, dist) in Pathfinder.Reachable(_field, ahead, 2, 30))
+                    if (!_field.IsExitCell(cell.x, cell.y)) return Return(_field.CellCenter(cell), out pos);
+            }
             int minSteps = Mathf.Max(2, Mathf.RoundToInt(def.minSpawnDistance / S));
             int maxSteps = Mathf.Max(minSteps + 2, Mathf.RoundToInt(def.maxSpawnDistance / S));
             var cells = Pathfinder.Reachable(_field, _field.CellAt(anchorPos), maxSteps, 2500);

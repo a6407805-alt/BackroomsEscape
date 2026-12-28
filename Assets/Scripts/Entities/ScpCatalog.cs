@@ -737,7 +737,7 @@ namespace Backrooms
                 freezesWhenWatched = (flags & W) != 0 || beh == "weeping",
                 fearsFlashlight = (flags & F) != 0 || beh == "umbra",
                 audioProfile = audio,
-                levels = new[] { "level0", "level1", "level2" },
+                levels = new[] { "any" },   // every floor, the Porcelain Pit included
                 spawnWeight = 1f,
                 maxAlive = 1,
                 minSpawnDistance = 18f,
