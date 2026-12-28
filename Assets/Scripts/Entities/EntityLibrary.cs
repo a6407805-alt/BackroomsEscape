@@ -106,15 +106,7 @@ namespace Backrooms
         public EntityDef GetByIndex(int idx) => idx >= 0 && idx < Defs.Count ? Defs[idx] : null;
 
         public static bool UsesGltf(EntityDef def) =>
-            def != null && !string.IsNullOrEmpty(def.model) && !string.IsNullOrEmpty(def.ModelPath)
-            && !def.model.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)
-            && !def.model.EndsWith(".bin.gz", StringComparison.OrdinalIgnoreCase)
-            && File.Exists(def.ModelPath);
-
-        public static bool UsesDuel(EntityDef def) =>
-            def != null && !string.IsNullOrEmpty(def.model) && !string.IsNullOrEmpty(def.ModelPath)
-            && (def.model.EndsWith(".bin", StringComparison.OrdinalIgnoreCase) || def.model.EndsWith(".bin.gz", StringComparison.OrdinalIgnoreCase))
-            && File.Exists(def.ModelPath);
+            def != null && !string.IsNullOrEmpty(def.model) && !string.IsNullOrEmpty(def.ModelPath) && File.Exists(def.ModelPath);
 
         public async Task<GltfImport> Model(EntityDef def)
         {
@@ -144,12 +136,6 @@ namespace Backrooms
         public async Task<(Animation legacyAnim, ProceduralScpRig procRig)> SpawnVisuals(EntityDef def, Transform parent)
         {
             if (parent == null || def == null) return (null, null);
-
-            if (UsesDuel(def))
-            {
-                DuelModelLoader.Instantiate(def.ModelPath, parent, def.height);
-                return (null, null);
-            }
 
             if (UsesGltf(def))
             {

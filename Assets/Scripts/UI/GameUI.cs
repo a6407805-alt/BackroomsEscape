@@ -26,7 +26,6 @@ namespace Backrooms
         private InputField _callsignInput, _joinCodeInput;
         private float _titleTimer, _toastTimer, _subTimer, _pointTimer;
         private Text _objective, _subtitle, _arrow, _arrowLabel, _pauseRoster;
-        private Text _hudSurveyorStatus, _menuCharLabel;
         private Vector3 _pointAt;
         private RectTransform _creditsScroll;
         private RectTransform _settingsReturn, _dossierReturn;
@@ -88,30 +87,17 @@ namespace Backrooms
             UIKit.Label(_menu, "E S C A P E   ·   C O - O P", 32, UIKit.Accent, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(405, -255), new Vector2(720, 48), FontStyle.Bold);
             _menuRosterSub = UIKit.Label(_menu, "Aaron's drum set is in pieces and he is very angry · 350+ rotating SCPs · live mic & voice mimicry", 20, UIKit.Dim, TextAnchor.UpperLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(405, -305), new Vector2(720, 40));
 
-            float x = -960 + 120 + 280, y = 145, step = 62;
-            var charBtn = BtnSmall(_menu, CharBtnText(), new Vector2(x, y), null);
-            _menuCharLabel = charBtn.GetComponentInChildren<Text>();
-            charBtn.onClick.AddListener(ToggleCharacter);
-            BtnSmall(_menu, "SOLO PLAY", new Vector2(x, y - step), () => _game.StartSoloRun());
-            BtnSmall(_menu, "HOST CO-OP", new Vector2(x, y - step * 2), () => _game.StartCoopHost());
-            BtnSmall(_menu, "JOIN CO-OP", new Vector2(x, y - step * 3), OpenCoopScreen);
-            BtnSmall(_menu, "SCP ARCHIVE (350+)", new Vector2(x, y - step * 4), () => OpenDossier(_menu));
-            BtnSmall(_menu, "SETTINGS", new Vector2(x, y - step * 5), () => OpenSettings(_menu));
-            BtnSmall(_menu, "CREDITS", new Vector2(x, y - step * 6), OpenCredits);
-            BtnSmall(_menu, "QUIT", new Vector2(x, y - step * 7), _game.Quit);
+            float x = -960 + 120 + 280, y = 115, step = 68;
+            BtnSmall(_menu, "SOLO PLAY", new Vector2(x, y), () => _game.StartSoloRun());
+            BtnSmall(_menu, "HOST CO-OP", new Vector2(x, y - step), () => _game.StartCoopHost());
+            BtnSmall(_menu, "JOIN CO-OP", new Vector2(x, y - step * 2), OpenCoopScreen);
+            BtnSmall(_menu, "SCP ARCHIVE (350+)", new Vector2(x, y - step * 3), () => OpenDossier(_menu));
+            BtnSmall(_menu, "SETTINGS", new Vector2(x, y - step * 4), () => OpenSettings(_menu));
+            BtnSmall(_menu, "CREDITS", new Vector2(x, y - step * 5), OpenCredits);
+            BtnSmall(_menu, "QUIT", new Vector2(x, y - step * 6), _game.Quit);
 
             UIKit.Label(_menu, "v" + Application.version + "   ·   SCP content CC BY-SA 3.0 (see Credits)", 16, UIKit.Dim, TextAnchor.LowerLeft, new Vector2(0, 0), new Vector2(0, 0), new Vector2(410, 34), new Vector2(740, 28));
-            UIKit.Label(_menu, "WASD move · SHIFT sprint · F light · M1/M2 Surveyor gun & LiDAR · Q listen · V mic · TAB dossier", 15, UIKit.Dim, TextAnchor.LowerLeft, new Vector2(0, 0), new Vector2(0, 0), new Vector2(410, 62), new Vector2(760, 28));
-        }
-
-        private static string CharBtnText() =>
-            SurveyorAbility.IsSurveyorSelected ? "CHARACTER: THE SURVEYOR (RoR2)" : "CHARACTER: HAZMAT EXPLORER";
-
-        private void ToggleCharacter()
-        {
-            SurveyorAbility.IsSurveyorSelected = !SurveyorAbility.IsSurveyorSelected;
-            if (_menuCharLabel != null) _menuCharLabel.text = CharBtnText();
-            _game?.Player?.Surveyor?.RefreshActive();
+            UIKit.Label(_menu, "WASD move · SHIFT sprint · CTRL crouch · F light · Q listen · V mute mic · TAB dossier · E interact/revive", 15, UIKit.Dim, TextAnchor.LowerLeft, new Vector2(0, 0), new Vector2(0, 0), new Vector2(410, 62), new Vector2(760, 28));
         }
 
         // ------------------------------------------------------------------ Co-Op Join / LAN Screen
@@ -336,7 +322,6 @@ namespace Backrooms
             _sanity = UIKit.Meter(_hud, "SANITY", new Vector2(40, 128), new Color(0.55f, 0.7f, 0.9f), out _sanityGroup);
             _mic = UIKit.Meter(_hud, "MIC [V]", new Vector2(40, 172), new Color(0.45f, 0.85f, 0.52f), out _micGroup);
             _hudMicStatus = UIKit.Label(_hud, "", 15, UIKit.Danger, TextAnchor.LowerLeft, Vector2.zero, Vector2.zero, new Vector2(190, 206), new Vector2(360, 24), FontStyle.Bold);
-            _hudSurveyorStatus = UIKit.Label(_hud, "", 16, new Color(0.35f, 0.82f, 1f), TextAnchor.LowerLeft, Vector2.zero, Vector2.zero, new Vector2(40, 224), new Vector2(420, 28), FontStyle.Bold);
 
             // Top-Right Co-Op Squad & Join Code Panel
             _hudSquadPanel = UIKit.RT(_hud, "CoopSquad", new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-24, -24), new Vector2(420, 190), new Vector2(1f, 1f));
@@ -566,22 +551,6 @@ namespace Backrooms
                     _mic.fillAmount = 0f;
                     _micGroup.alpha = 0.15f;
                     _hudMicStatus.text = "NO MIC";
-                }
-
-                if (_hudSurveyorStatus != null)
-                {
-                    if (SurveyorAbility.IsSurveyorSelected && p.Surveyor != null)
-                    {
-                        string lidar = p.Surveyor.PulseCooldown01 <= 0.01f
-                            ? "LIDAR [RMB/G]: READY"
-                            : $"LIDAR [RMB/G]: {Mathf.CeilToInt(p.Surveyor.PulseCooldown01 * 10f)}s";
-                        string spool = p.Surveyor.Spool01 > 0.05f ? $" · SPOOL {Mathf.RoundToInt(p.Surveyor.Spool01 * 100)}%" : " · [LMB] MINIGUN";
-                        _hudSurveyorStatus.text = "SURVEYOR · " + lidar + spool;
-                    }
-                    else
-                    {
-                        _hudSurveyorStatus.text = "";
-                    }
                 }
 
                 // Co-Op Squad Top-Right Panel

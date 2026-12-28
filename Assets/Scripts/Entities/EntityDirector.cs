@@ -123,9 +123,6 @@ namespace Backrooms
             }
 
             PickN(gltfPool, Mathf.Max(2, theme.rosterSize));   // the real SCP - Containment Breach models (rosterSize per floor)
-            var duck = EntityLibrary.Instance.Get("rubber-ducky");
-            if (duck != null && duck.spawnWeight > 0f && picked.Add(duck.id))
-                ActiveRoster.Add(duck);
             PickN(voicePool, 4);     // 4 voice-recording / mimic SCPs so mic baiting is always present!
             PickN(weepingPool, 3);   // 3 freeze-when-watched SCPs
             PickN(darkDoorPool, 4);  // 4 shadow / doorway / light-breaker SCPs

@@ -20,17 +20,13 @@ namespace Backrooms
         public bool Speaking;
         public bool Downed;
         public bool Dead;
-        public bool IsSurveyor { get; private set; }
-        public bool Firing;
 
         public Transform Head { get; private set; }
         public Light Flashlight { get; private set; }
         public Vector3 EyePos => Head != null ? Head.position : transform.position + Vector3.up * 1.55f;
         public Vector3 LookForward => Head != null ? Head.forward : transform.forward;
 
-        private Transform _bodyRoot, _hazmatVisuals, _legL, _legR, _armL, _armR, _namePivot;
-        private DuelModelLoader.InstanceRig _surveyorRig;
-        private float _visorAngle;
+        private Transform _bodyRoot, _legL, _legR, _armL, _armR, _namePivot;
         private TextMesh _nameMesh;
         private AudioSource _voiceSource, _stepSource;
         private AudioClip _streamClip;
@@ -65,21 +61,6 @@ namespace Backrooms
             if (_nameMesh != null) UpdateNametagText();
         }
 
-        public void SetSurveyor(bool isSurveyor, bool firing)
-        {
-            Firing = firing;
-            if (isSurveyor == IsSurveyor) return;
-            IsSurveyor = isSurveyor;
-            if (_hazmatVisuals != null) _hazmatVisuals.gameObject.SetActive(!isSurveyor);
-            var hh = Head != null ? Head.Find("HazmatHead") : null;
-            if (hh != null) hh.gameObject.SetActive(!isSurveyor);
-
-            if (isSurveyor && _surveyorRig == null)
-                _surveyorRig = DuelModelLoader.Instantiate(SurveyorAbility.ModelPath, _bodyRoot, 1.85f);
-            if (_surveyorRig != null && _surveyorRig.Root != null)
-                _surveyorRig.Root.SetActive(isSurveyor);
-        }
-
         private void BuildVisuals(int slot)
         {
             Color[] suitTints =
@@ -97,22 +78,18 @@ namespace Backrooms
 
             _bodyRoot = new GameObject("Suit").transform;
             _bodyRoot.SetParent(transform, false);
-            _hazmatVisuals = new GameObject("HazmatVisuals").transform;
-            _hazmatVisuals.SetParent(_bodyRoot, false);
 
             // Torso + Oxygen Backpack
-            Part(_hazmatVisuals, "Torso", PrimitiveType.Capsule, new Vector3(0, 1.05f, 0), new Vector3(0.42f, 0.36f, 0.26f), suitMat);
-            Part(_hazmatVisuals, "Pack", PrimitiveType.Cube, new Vector3(0, 1.10f, -0.19f), new Vector3(0.28f, 0.38f, 0.14f), darkMat);
-            Part(_hazmatVisuals, "Tank", PrimitiveType.Cylinder, new Vector3(0.08f, 1.10f, -0.25f), new Vector3(0.09f, 0.18f, 0.09f), suitMat);
+            Part(_bodyRoot, "Torso", PrimitiveType.Capsule, new Vector3(0, 1.05f, 0), new Vector3(0.42f, 0.36f, 0.26f), suitMat);
+            Part(_bodyRoot, "Pack", PrimitiveType.Cube, new Vector3(0, 1.10f, -0.19f), new Vector3(0.28f, 0.38f, 0.14f), darkMat);
+            Part(_bodyRoot, "Tank", PrimitiveType.Cylinder, new Vector3(0.08f, 1.10f, -0.25f), new Vector3(0.09f, 0.18f, 0.09f), suitMat);
 
             // Head + Hazmat Hood + Visor + Flashlight
             Head = new GameObject("Head").transform;
             Head.SetParent(_bodyRoot, false);
             Head.localPosition = new Vector3(0, 1.54f, 0);
-            var hVis = new GameObject("HazmatHead").transform;
-            hVis.SetParent(Head, false);
-            Part(hVis, "Helmet", PrimitiveType.Sphere, Vector3.zero, new Vector3(0.30f, 0.33f, 0.31f), suitMat);
-            Part(hVis, "Visor", PrimitiveType.Cube, new Vector3(0, 0.01f, 0.12f), new Vector3(0.22f, 0.14f, 0.09f), visorMat);
+            Part(Head, "Helmet", PrimitiveType.Sphere, Vector3.zero, new Vector3(0.30f, 0.33f, 0.31f), suitMat);
+            Part(Head, "Visor", PrimitiveType.Cube, new Vector3(0, 0.01f, 0.12f), new Vector3(0.22f, 0.14f, 0.09f), visorMat);
 
             var flGo = new GameObject("FlashlightBeam");
             flGo.transform.SetParent(Head, false);
@@ -129,12 +106,12 @@ namespace Backrooms
 
             // Arms
             _armL = new GameObject("ArmL").transform;
-            _armL.SetParent(_hazmatVisuals, false);
+            _armL.SetParent(_bodyRoot, false);
             _armL.localPosition = new Vector3(-0.26f, 1.32f, 0);
             Part(_armL, "Limb", PrimitiveType.Capsule, new Vector3(0, -0.26f, 0), new Vector3(0.12f, 0.26f, 0.12f), suitMat);
 
             _armR = new GameObject("ArmR").transform;
-            _armR.SetParent(_hazmatVisuals, false);
+            _armR.SetParent(_bodyRoot, false);
             _armR.localPosition = new Vector3(0.26f, 1.32f, 0);
             Part(_armR, "Limb", PrimitiveType.Capsule, new Vector3(0, -0.24f, 0.08f), new Vector3(0.12f, 0.25f, 0.12f), suitMat);
             Part(_armR, "Torch", PrimitiveType.Cylinder, new Vector3(0, -0.42f, 0.20f), new Vector3(0.05f, 0.10f, 0.05f), darkMat).localRotation = Quaternion.Euler(90f, 0, 0);
@@ -142,13 +119,13 @@ namespace Backrooms
 
             // Legs
             _legL = new GameObject("LegL").transform;
-            _legL.SetParent(_hazmatVisuals, false);
+            _legL.SetParent(_bodyRoot, false);
             _legL.localPosition = new Vector3(-0.11f, 0.72f, 0);
             Part(_legL, "Limb", PrimitiveType.Capsule, new Vector3(0, -0.35f, 0), new Vector3(0.14f, 0.35f, 0.14f), suitMat);
             Part(_legL, "Boot", PrimitiveType.Cube, new Vector3(0, -0.68f, 0.04f), new Vector3(0.15f, 0.10f, 0.23f), darkMat);
 
             _legR = new GameObject("LegR").transform;
-            _legR.SetParent(_hazmatVisuals, false);
+            _legR.SetParent(_bodyRoot, false);
             _legR.localPosition = new Vector3(0.11f, 0.72f, 0);
             Part(_legR, "Limb", PrimitiveType.Capsule, new Vector3(0, -0.35f, 0), new Vector3(0.14f, 0.35f, 0.14f), suitMat);
             Part(_legR, "Boot", PrimitiveType.Cube, new Vector3(0, -0.68f, 0.04f), new Vector3(0.15f, 0.10f, 0.23f), darkMat);
@@ -291,21 +268,6 @@ namespace Backrooms
 
             if (Flashlight != null)
                 Flashlight.enabled = FlashlightOn && !Dead;
-
-            // Animate Surveyor EVA suit parts (LiDAR dome, spinning minigun barrels, hinged visor)
-            if (IsSurveyor && _surveyorRig != null)
-            {
-                if (_surveyorRig.LidarPivot != null)
-                    _surveyorRig.LidarPivot.Rotate(_surveyorRig.LidarAxis, 260f * dt, Space.Self);
-                if (_surveyorRig.BarrelsPivot != null && Firing)
-                    _surveyorRig.BarrelsPivot.Rotate(_surveyorRig.BarrelAxis, 1100f * dt, Space.Self);
-                if (_surveyorRig.VisorPivot != null)
-                {
-                    float wantVisor = FlashlightOn ? -85f : 0f;
-                    _visorAngle = Mathf.MoveTowards(_visorAngle, wantVisor, 360f * dt);
-                    _surveyorRig.VisorPivot.localRotation = Quaternion.AngleAxis(_visorAngle, _surveyorRig.VisorAxis);
-                }
-            }
 
             // Body pose: standing / crouching / downed
             if (_bodyRoot != null)

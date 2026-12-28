@@ -13,7 +13,6 @@ namespace Backrooms
     {
         public Camera Cam { get; private set; }
         public Light Flashlight { get; private set; }
-        public SurveyorAbility Surveyor { get; private set; }
         public float Stamina { get; private set; }
         public float Battery { get; private set; }
         public float Sanity { get; private set; }
@@ -99,8 +98,6 @@ namespace Backrooms
             Stamina = P.staminaMax;
             Battery = P.flashlightBatteryMax;
             Sanity = P.sanityMax;
-            Surveyor = gameObject.AddComponent<SurveyorAbility>();
-            Surveyor.Init(this);
         }
 
         public void SetSensitivity(float s) => PlayerPrefs.SetFloat("sens", s);
