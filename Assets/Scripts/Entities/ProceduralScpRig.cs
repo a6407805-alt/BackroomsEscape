@@ -140,6 +140,53 @@ namespace Backrooms
                     break;
                 }
 
+                case "giant_duck":
+                {
+                    // Towering 9-ft glossy yellow rubber bath duck tribute (100% original procedural geometry)
+                    _basePelvisY = h * 0.28f;
+                    _pelvis.localPosition = new Vector3(0f, _basePelvisY, 0f);
+                    _torso = Node(_pelvis, "DuckBody", Vector3.zero);
+
+                    // Plump floating body & flat lower hull stabilizer
+                    Prim(_torso, PrimitiveType.Sphere, new Vector3(0f, 0f, -0.04f * h), new Vector3(0.58f * h, 0.48f * h, 0.78f * h), bodyMat);
+                    Prim(_torso, PrimitiveType.Sphere, new Vector3(0f, -0.14f * h, -0.02f * h), new Vector3(0.54f * h, 0.24f * h, 0.72f * h), bodyMat);
+
+                    // Upturned tail fin
+                    var tail = Prim(_torso, PrimitiveType.Sphere, new Vector3(0f, 0.14f * h, -0.38f * h), new Vector3(0.26f * h, 0.20f * h, 0.30f * h), bodyMat);
+                    tail.localRotation = Quaternion.Euler(-32f, 0f, 0f);
+
+                    // Tucked side wing ridges
+                    var wingL = Prim(_torso, PrimitiveType.Sphere, new Vector3(-0.28f * h, 0.04f * h, -0.04f * h), new Vector3(0.12f * h, 0.24f * h, 0.44f * h), bodyMat);
+                    wingL.localRotation = Quaternion.Euler(6f, -6f, 12f);
+                    var wingR = Prim(_torso, PrimitiveType.Sphere, new Vector3(0.28f * h, 0.04f * h, -0.04f * h), new Vector3(0.12f * h, 0.24f * h, 0.44f * h), bodyMat);
+                    wingR.localRotation = Quaternion.Euler(6f, 6f, -12f);
+
+                    // Thick molded yellow neck
+                    Prim(_torso, PrimitiveType.Cylinder, new Vector3(0f, 0.28f * h, 0.20f * h), new Vector3(0.24f * h, 0.16f * h, 0.24f * h), bodyMat);
+
+                    // Big round glossy head
+                    _head = Node(_torso, "DuckHead", new Vector3(0f, 0.48f * h, 0.22f * h));
+                    Prim(_head, PrimitiveType.Sphere, Vector3.zero, new Vector3(0.38f * h, 0.36f * h, 0.40f * h), bodyMat);
+
+                    // Unblinking uncanny doll eyes (white sclera, large glossy black pupils, crisp catchlights)
+                    Material scleraMat = Mats.Lit(Color.white, null, 0.85f);
+                    Material pupilMat = Mats.Lit(new Color(0.02f, 0.02f, 0.03f), null, 0.95f);
+                    Material glintMat = Mats.Emissive(Color.white, 1.4f);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        float ex = side * 0.095f * h;
+                        Prim(_head, PrimitiveType.Sphere, new Vector3(ex, 0.05f * h, 0.165f * h), Vector3.one * (0.072f * h), scleraMat);
+                        Prim(_head, PrimitiveType.Sphere, new Vector3(ex, 0.05f * h, 0.188f * h), Vector3.one * (0.050f * h), pupilMat);
+                        Prim(_head, PrimitiveType.Sphere, new Vector3(ex + side * 0.014f * h, 0.068f * h, 0.211f * h), Vector3.one * (0.016f * h), glintMat);
+                    }
+
+                    // Broad orange rubber bill + hinged lower bill that gapes slightly on attack
+                    Prim(_head, PrimitiveType.Sphere, new Vector3(0f, -0.03f * h, 0.22f * h), new Vector3(0.24f * h, 0.075f * h, 0.24f * h), accMat);
+                    _jaw = Node(_head, "LowerBill", new Vector3(0f, -0.065f * h, 0.14f * h));
+                    Prim(_jaw, PrimitiveType.Sphere, new Vector3(0f, 0f, 0.07f * h), new Vector3(0.21f * h, 0.05f * h, 0.20f * h), accMat);
+                    break;
+                }
+
                 default:
                 {
                     // crooked, weeping_idol, shadow_wraith, doorman, ceiling_ambusher, skeletal_titan, tall_lurker
@@ -280,6 +327,7 @@ namespace Backrooms
 
         private static Material BodyMaterial(string archetype, Color c)
         {
+            if (archetype == "giant_duck") return Mats.Lit(c, null, 0.78f);
             float smooth = archetype == "flesh_amalgam" ? 0.72f : archetype == "weeping_idol" ? 0.08f : archetype == "shadow_wraith" ? 0.02f : 0.22f;
             Texture2D tex = archetype == "weeping_idol" ? ProcTex.Concrete() : archetype == "doppelganger" ? ProcTex.Carpet() : ProcTex.Tile();
             return Mats.Lit(c, tex, smooth);
@@ -296,14 +344,21 @@ namespace Backrooms
             float rate = _mode == "run" ? 11f * _animSpeed : moving ? 5.2f * _animSpeed : 1.8f;
             _phase += dt * rate;
 
-            // Unnatural horror head twitches
-            _twitchTimer -= dt;
-            if (_twitchTimer <= 0f)
+            // Unnatural horror head twitches (giant_duck stays eerily rigid like molded plastic unless attacking)
+            if (_archetype == "giant_duck" && !attacking)
             {
-                _twitchTimer = Random.Range(0.18f, 1.35f);
-                _headTwitch = (_archetype == "crooked" || _mode == "special" || attacking)
-                    ? new Vector3(Random.Range(-28f, 28f), Random.Range(-35f, 35f), Random.Range(-42f, 42f))
-                    : new Vector3(Random.Range(-6f, 6f), Random.Range(-10f, 10f), Random.Range(-12f, 12f));
+                _headTwitch = Vector3.zero;
+            }
+            else
+            {
+                _twitchTimer -= dt;
+                if (_twitchTimer <= 0f)
+                {
+                    _twitchTimer = Random.Range(0.18f, 1.35f);
+                    _headTwitch = (_archetype == "crooked" || _mode == "special" || attacking)
+                        ? new Vector3(Random.Range(-28f, 28f), Random.Range(-35f, 35f), Random.Range(-42f, 42f))
+                        : new Vector3(Random.Range(-6f, 6f), Random.Range(-10f, 10f), Random.Range(-12f, 12f));
+                }
             }
             if (_head != null)
                 _head.localRotation = Quaternion.Slerp(_head.localRotation, Quaternion.Euler(_headTwitch), dt * 14f);
@@ -453,6 +508,40 @@ namespace Backrooms
                         sample = (lp * 1.8f * mod + Mathf.Sin(2f * Mathf.PI * 196f * pitchMod * t) * 0.18f) * env;
                         break;
                     }
+                    case "echoing_quack":
+                    {
+                        if (cueKind == "ambient")
+                        {
+                            float squeakPulse = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(2f * Mathf.PI * 0.42f * t)), 12f);
+                            float squeakFreq = (195f + 85f * Mathf.Sin(2f * Mathf.PI * 3.1f * t)) * pitchMod;
+                            float squeak = Mathf.Sin(2f * Mathf.PI * squeakFreq * t) * squeakPulse * 0.22f;
+                            float staticHiss = (white * 0.08f + lp * 0.22f) * (0.65f + 0.35f * Mathf.Sin(2f * Mathf.PI * 2.2f * t));
+                            sample = (staticHiss + squeak) * env;
+                        }
+                        else if (cueKind == "attack")
+                        {
+                            float b1 = t >= 0.01f && t <= 0.34f ? Mathf.Sin(Mathf.PI * (t - 0.01f) / 0.33f) : 0f;
+                            float b2 = t >= 0.38f && t <= 0.72f ? Mathf.Sin(Mathf.PI * (t - 0.38f) / 0.34f) : 0f;
+                            float burst = Mathf.Max(b1, b2);
+                            float uBurst = t >= 0.38f ? Mathf.Clamp01((t - 0.38f) / 0.34f) : Mathf.Clamp01((t - 0.01f) / 0.33f);
+                            float baseF = Mathf.Lerp(620f, 160f, uBurst) * pitchMod;
+                            float saw = 2f * ((t * baseF) - Mathf.Floor(0.5f + t * baseF));
+                            float formant = 0.55f * Mathf.Sin(2f * Mathf.PI * baseF * 2f * t) + 0.35f * saw + 0.28f * white;
+                            sample = formant * burst * 0.92f;
+                        }
+                        else
+                        {
+                            float b1 = t >= 0.02f && t <= 0.28f ? Mathf.Sin(Mathf.PI * (t - 0.02f) / 0.26f) : 0f;
+                            float b2 = t >= 0.36f && t <= 0.60f ? Mathf.Sin(Mathf.PI * (t - 0.36f) / 0.24f) : 0f;
+                            float burst = Mathf.Max(b1, b2);
+                            float uBurst = t >= 0.36f ? Mathf.Clamp01((t - 0.36f) / 0.24f) : Mathf.Clamp01((t - 0.02f) / 0.26f);
+                            float baseF = Mathf.Lerp(480f, 290f, uBurst) * pitchMod;
+                            float saw = 2f * ((t * baseF) - Mathf.Floor(0.5f + t * baseF));
+                            float nasal = 0.45f * saw + 0.42f * Mathf.Sin(2f * Mathf.PI * baseF * 1.9f * t) + 0.16f * white;
+                            sample = nasal * burst * 0.78f;
+                        }
+                        break;
+                    }
                     default: // sub_drone
                     {
                         sample = (0.45f * Mathf.Sin(2f * Mathf.PI * 52f * pitchMod * t)
@@ -462,6 +551,17 @@ namespace Backrooms
                     }
                 }
                 d[i] = Mathf.Clamp(sample, -0.95f, 0.95f);
+            }
+
+            if (profile == "echoing_quack" && cueKind != "ambient")
+            {
+                int tap1 = Mathf.RoundToInt(Rate * 0.19f);
+                int tap2 = Mathf.RoundToInt(Rate * 0.39f);
+                for (int i = tap1; i < n; i++)
+                {
+                    float e = d[i - tap1] * 0.38f + (i >= tap2 ? d[i - tap2] * 0.18f : 0f);
+                    d[i] = Mathf.Clamp(d[i] + e, -0.95f, 0.95f);
+                }
             }
 
             c = AudioClip.Create(key, n, 1, Rate, false);

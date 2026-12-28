@@ -44,6 +44,8 @@ namespace Backrooms
         private int _pathIdx;
         private Vector2Int _pathGoal;
         private float _repath, _stateTime, _age, _sinceSeen, _nextLine, _nextBait, _idleFor, _staggerTimer;
+        private float _duckBlinkTimer = 1.4f, _duckStareTimer, _duckCloseTimer, _duckTurnTimer = 20f;
+        private int _duckQuackToggle;
         private Vector3 _investigate;
         private string _playing;
         private bool _killed;
@@ -115,6 +117,7 @@ namespace Backrooms
 
             _renderers = GetComponentsInChildren<Renderer>();
             State initial = Def.behaviour == "stalker" ? State.Spawning
+                          : Def.behaviour == "rubber_ducky" ? State.Chase
                           : (Def.behaviour == "shy" || Def.behaviour == "doorman" || Def.behaviour == "ambusher" || Def.behaviour == "apparition" || Def.behaviour == "trap") ? State.Idle
                           : Def.spawnClipTime > 0f ? State.Spawning
                           : State.Wander;
@@ -453,6 +456,11 @@ namespace Backrooms
         public void PushBack(Vector3 dir, float distance, float staggerSeconds)
         {
             if (IsClientPuppet || Current == State.Loading) return;
+            if (Def.behaviour == "rubber_ducky")
+            {
+                distance = Mathf.Min(distance, 0.12f);
+                staggerSeconds = 0f; // unkillable, unstoppable Hazard Level 4
+            }
             dir.y = 0f;
             if (dir.sqrMagnitude < 0.001f) return;
             dir.Normalize();
@@ -535,6 +543,12 @@ namespace Backrooms
             if ((nearestDist < 16f || VisibleTo(_player, 28f)) && EntityDirector.Instance != null)
                 EntityDirector.Instance.MarkEncountered(Def.id);
 
+            if (Def.behaviour == "rubber_ducky" && Current != State.Spawning && Current != State.Leaving && Current != State.Attack)
+            {
+                TickRubberDucky(dt, anyTargets, nearest, nearestDist);
+                return;
+            }
+
             // Weeping Statue mechanic: freeze stone-still whenever ANY player observes it!
             if (Def.freezesWhenWatched && Current != State.Spawning && Current != State.Leaving)
             {
@@ -607,6 +621,160 @@ namespace Backrooms
 
             if (Def.lifetime > 0 && _age > Def.lifetime && !IsChasing && Current != State.Leaving && Current != State.Frozen)
                 Enter(State.Leaving);
+        }
+
+        private bool IsPosWatched(Vector3 worldPos, float maxDist = 36f)
+        {
+            Vector3 probe = worldPos + Vector3.up * (Def.height * 0.65f);
+            for (int i = 0; i < _targets.Count; i++)
+            {
+                var t = _targets[i];
+                if (!t.flashlightOn && t.exposure < 0.12f) continue;
+                Vector3 toPos = probe - t.head;
+                float dist = toPos.magnitude;
+                if (dist > maxDist || dist < 0.2f) continue;
+                if (Vector3.Angle(t.lookDir, toPos / dist) <= 52f && Clear(t.head, probe))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>Hazard Level 4: unkillable 9-ft Rubber Ducky that freezes when watched, blinks closer unseen, feeds on panic, and punishes lingering stares.</summary>
+        private void TickRubberDucky(float dt, bool anyTargets, PlayerTarget nearest, float nearestDist)
+        {
+            if (!anyTargets)
+            {
+                if (Current != State.Idle) Enter(State.Idle);
+                CurrentMotionSpeed = 0f;
+                return;
+            }
+
+            // Take turns hunting operatives in Co-Op; switch instantly if someone runs/speaks nearby
+            _duckTurnTimer -= dt;
+            if (NoiseSystem.Heard(transform.position, Def.hearing, 0.35f, out _))
+            {
+                _focusTarget = nearest;
+                _duckBlinkTimer = Mathf.Min(_duckBlinkTimer, 0.85f);
+            }
+            else if (_duckTurnTimer <= 0f && _targets.Count > 1)
+            {
+                _duckTurnTimer = Random.Range(18f, 26f);
+                _focusTarget = _targets[Random.Range(0, _targets.Count)];
+            }
+
+            bool watched = IsWatchedByAnyTarget(38f);
+
+            // Proximity static & dread
+            if (_player != null && !_player.Dead)
+            {
+                float localDist = Vector3.Distance(_player.transform.position, transform.position);
+                if (localDist < 18f)
+                {
+                    float t = localDist / 18f;
+                    _player.SanityHit(dt * Mathf.Lerp(9f, 1.5f, t));
+                    _player.Shake(Mathf.Lerp(0.24f, 0.03f, t));
+                }
+            }
+
+            if (watched)
+            {
+                if (Current != State.Frozen) Enter(State.Frozen);
+                CurrentMotionSpeed = 0f;
+
+                bool directStare = false;
+                if (_player != null && _player.Cam != null && VisibleTo(_player, 15f))
+                {
+                    Vector3 toChest = (Chest - _player.Cam.transform.position).normalized;
+                    directStare = Vector3.Angle(_player.Cam.transform.forward, toChest) < 24f;
+                }
+                if (directStare) _duckStareTimer += dt;
+                else _duckStareTimer = Mathf.Max(0f, _duckStareTimer - dt * 0.8f);
+
+                if (nearestDist < 3.6f) _duckCloseTimer += dt;
+                else _duckCloseTimer = Mathf.Max(0f, _duckCloseTimer - dt * 0.7f);
+
+                if (_duckStareTimer >= 3.5f || _duckCloseTimer >= 2.2f)
+                {
+                    _focusTarget = nearest;
+                    _duckStareTimer = 0f;
+                    _duckCloseTimer = 0f;
+                    Enter(State.Attack);
+                }
+                return;
+            }
+
+            _duckStareTimer = Mathf.Max(0f, _duckStareTimer - dt * 0.5f);
+            _duckCloseTimer = Mathf.Max(0f, _duckCloseTimer - dt * 0.5f);
+
+            if (Current == State.Frozen) Enter(State.Chase);
+            if (nearestDist < Def.attackRange + 0.8f)
+            {
+                _focusTarget = nearest;
+                Enter(State.Attack);
+                return;
+            }
+
+            bool panic = (_player != null && _player.Sprinting) || NoiseSystem.Heard(transform.position, Def.hearing, 0.45f, out _);
+            _duckBlinkTimer -= dt * (panic ? 1.65f : 1.0f);
+            if (_duckBlinkTimer > 0f) return;
+
+            _duckBlinkTimer = Random.Range(0.95f, 1.75f);
+
+            Vector3 targetPos = _focusTarget.pos;
+            Vector3 dest = transform.position;
+            bool hasDest = false;
+
+            if (Pit != null)
+            {
+                Vector3 toTarget = targetPos - transform.position;
+                toTarget.y = 0f;
+                float dist = toTarget.magnitude;
+                if (dist > 3.3f)
+                {
+                    float step = Mathf.Min(7f, dist - 3.3f);
+                    dest = transform.position + (toTarget / dist) * step;
+                    dest.y = GroundAt(dest);
+                    hasDest = true;
+                }
+            }
+            else if (_field != null)
+            {
+                var here = _field.CellAt(transform.position);
+                var goal = _field.CellAt(targetPos);
+                var path = Pathfinder.Find(_field, here, goal);
+                if (path != null && path.Count > 1)
+                {
+                    int stepCells = Random.Range(2, 5);
+                    int idx = Mathf.Min(stepCells, path.Count - 1);
+                    while (idx > 0)
+                    {
+                        Vector3 cand = _field.CellCenter(path[idx]);
+                        float dToTarget = Vector2.Distance(new Vector2(cand.x, cand.z), new Vector2(targetPos.x, targetPos.z));
+                        if (dToTarget >= 3.3f)
+                        {
+                            dest = cand;
+                            hasDest = true;
+                            break;
+                        }
+                        idx--;
+                    }
+                }
+            }
+
+            if (hasDest)
+            {
+                float dToTarget = Vector2.Distance(new Vector2(dest.x, dest.z), new Vector2(targetPos.x, targetPos.z));
+                if (dToTarget >= 3.3f && !IsPosWatched(dest, 38f))
+                {
+                    transform.position = new Vector3(dest.x, GroundAt(dest), dest.z);
+                    Vector3 look = targetPos - transform.position;
+                    look.y = 0f;
+                    if (look.sqrMagnitude > 0.001f)
+                        transform.rotation = Quaternion.LookRotation(look);
+                    if ((++_duckQuackToggle % 2) == 0)
+                        EmitCue(CueAlert);
+                }
+            }
         }
 
         private void TickSpawning()
